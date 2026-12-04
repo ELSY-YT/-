@@ -1,0 +1,313 @@
+extends CharacterBody3D
+## Игрок или бот. Движение синхронизирует владелец (клиент или сервер для ботов),
+## здоровье — только сервер.
+
+const SPEED := 5.0
+const JUMP := 6.0
+const GRAVITY := 18.0
+
+var world
+var brain = null
+var peer_id := 1
+var display_name := ""
+var is_bot := false
+var diff := 0
+var color := Color.WHITE
+
+# синхронизируется сервером
+var hp := 100.0
+var max_hp := 100.0
+var alive := true
+var kills := 0
+# синхронизируется владельцем
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var tool := "hand"
+var swing := 0
+
+var inv := {"wood": 0, "stone": 0, "axe": 0, "pick": 0, "spear": 0}
+var last_hit := 0.0
+var last_dmg := 0.0
+var dmg_mult := 1.0
+var speed_mult := 1.0
+var yaw := 0.0
+
+# ввод (для локального игрока — из HUD, для бота — из мозга)
+var move_input := Vector2.ZERO
+var jump_req := false
+
+var body_pivot: Node3D
+var arm: Node3D
+var tool_mesh: MeshInstance3D
+var label: Label3D
+var col_shape: CollisionShape3D
+var _last_swing := 0
+var _swing_t := 0.0
+var _local_cd := 0.0
+var _shown_tool := ""
+var _label_text := ""
+
+
+func setup(d: Dictionary, w) -> void:
+	world = w
+	peer_id = int(d.peer)
+	display_name = str(d.nm)
+	is_bot = bool(d.bot)
+	diff = int(d.get("diff", 0))
+	position = d.pos
+	net_pos = position
+	color = Color.from_hsv(float(d.hue), 0.55, 0.9)
+	_build()
+	set_multiplayer_authority(peer_id, true)
+	get_node("StateSync").set_multiplayer_authority(1)
+
+
+func _build() -> void:
+	col_shape = CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	col_shape.shape = cap
+	col_shape.position.y = 0.9
+	add_child(col_shape)
+
+	body_pivot = Node3D.new()
+	add_child(body_pivot)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	var body := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.35
+	cm.height = 1.3
+	cm.radial_segments = 8
+	cm.rings = 2
+	body.mesh = cm
+	body.position.y = 0.75
+	body.material_override = mat
+	body_pivot.add_child(body)
+	var head := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.24
+	sm.height = 0.48
+	sm.radial_segments = 8
+	sm.rings = 4
+	head.mesh = sm
+	head.position.y = 1.62
+	var skin := StandardMaterial3D.new()
+	skin.albedo_color = Color(0.93, 0.78, 0.64)
+	head.material_override = skin
+	body_pivot.add_child(head)
+	var visor := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.3, 0.08, 0.05)
+	visor.mesh = bm
+	visor.position = Vector3(0, 1.66, 0.22)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.08, 0.08, 0.1)
+	visor.material_override = dark
+	body_pivot.add_child(visor)
+
+	arm = Node3D.new()
+	arm.position = Vector3(0.42, 1.15, 0.05)
+	body_pivot.add_child(arm)
+	var hand := MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(0.14, 0.5, 0.14)
+	hand.mesh = hb
+	hand.position.y = -0.22
+	hand.material_override = mat
+	arm.add_child(hand)
+	tool_mesh = MeshInstance3D.new()
+	tool_mesh.position = Vector3(0, -0.45, 0.25)
+	arm.add_child(tool_mesh)
+
+	label = Label3D.new()
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.font_size = 40
+	label.outline_size = 10
+	label.pixel_size = 0.006
+	label.position.y = 2.2
+	add_child(label)
+
+	var ms := MultiplayerSynchronizer.new()
+	ms.name = "MoveSync"
+	ms.replication_interval = 0.05
+	var cfg := SceneReplicationConfig.new()
+	for p in [".:net_pos", ".:net_yaw", ".:tool", ".:swing"]:
+		var np := NodePath(p)
+		cfg.add_property(np)
+		cfg.property_set_spawn(np, false)
+		cfg.property_set_replication_mode(np, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
+	ms.replication_config = cfg
+	add_child(ms)
+
+	var ss := MultiplayerSynchronizer.new()
+	ss.name = "StateSync"
+	ss.replication_interval = 0.1
+	var cfg2 := SceneReplicationConfig.new()
+	for p in [".:hp", ".:max_hp", ".:alive", ".:kills"]:
+		var np := NodePath(p)
+		cfg2.add_property(np)
+		cfg2.property_set_spawn(np, true)
+		cfg2.property_set_replication_mode(np, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	ss.replication_config = cfg2
+	add_child(ss)
+
+
+func _ready() -> void:
+	if not is_bot and peer_id == multiplayer.get_unique_id():
+		world.set_local(self)
+		label.visible = false
+
+
+func is_local() -> bool:
+	return not is_bot and peer_id == multiplayer.get_unique_id()
+
+
+func cur_tool() -> String:
+	if tool != "hand" and int(inv.get(tool, 0)) <= 0:
+		return "hand"
+	return tool
+
+
+func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority():
+		position = position.lerp(net_pos, clampf(delta * 12.0, 0.0, 1.0))
+		yaw = lerp_angle(yaw, net_yaw, clampf(delta * 12.0, 0.0, 1.0))
+		body_pivot.rotation.y = yaw
+		return
+	if world == null or not world.running:
+		return
+	if not alive:
+		velocity = Vector3.ZERO
+		net_pos = position
+		return
+
+	var dir := Vector3.ZERO
+	if is_bot:
+		if brain:
+			brain.think(delta)
+		dir = Vector3(move_input.x, 0, move_input.y)
+	else:
+		var inp := move_input
+		if inp.length() < 0.05:
+			inp = _keyboard()
+		var cy: float = world.cam_yaw
+		var fwd := Vector3(-sin(cy), 0, -cos(cy))
+		var right := Vector3(cos(cy), 0, -sin(cy))
+		dir = right * inp.x + fwd * inp.y
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+
+	velocity.x = dir.x * SPEED * speed_mult
+	velocity.z = dir.z * SPEED * speed_mult
+	if is_on_floor():
+		if jump_req:
+			velocity.y = JUMP
+		elif velocity.y < 0:
+			velocity.y = -1.0
+	else:
+		velocity.y -= GRAVITY * delta
+	jump_req = false
+	move_and_slide()
+
+	var p2 := Vector2(position.x, position.z)
+	if p2.length() > world.HALF - 6:
+		p2 = p2.normalized() * (world.HALF - 6)
+		position.x = p2.x
+		position.z = p2.y
+	if position.y < -8.0:
+		position = world.random_land()
+		velocity = Vector3.ZERO
+
+	if dir.length() > 0.1:
+		yaw = lerp_angle(yaw, atan2(dir.x, dir.z), clampf(delta * 12.0, 0.0, 1.0))
+	body_pivot.rotation.y = yaw
+	net_pos = position
+	net_yaw = yaw
+
+
+func _keyboard() -> Vector2:
+	var v := Vector2.ZERO
+	if Input.is_key_pressed(KEY_W):
+		v.y += 1
+	if Input.is_key_pressed(KEY_S):
+		v.y -= 1
+	if Input.is_key_pressed(KEY_D):
+		v.x += 1
+	if Input.is_key_pressed(KEY_A):
+		v.x -= 1
+	if Input.is_key_pressed(KEY_SPACE):
+		jump_req = true
+	return v
+
+
+## Локальный игрок жмёт «Удар»: автонаведение + запрос серверу.
+func try_attack() -> void:
+	if not alive:
+		return
+	var t: Dictionary = world.TOOLS[cur_tool()]
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _local_cd < t.cd:
+		return
+	_local_cd = now
+	swing += 1
+	var tgt: Dictionary = world.find_target(self, t.range)
+	if tgt.is_empty():
+		return
+	var dv: Vector3 = tgt.pos - position
+	yaw = atan2(dv.x, dv.z)
+	world.srv_action.rpc_id(1, tgt.kind, tgt.id)
+
+
+func _process(delta: float) -> void:
+	if swing != _last_swing:
+		_last_swing = swing
+		_swing_t = 0.28
+	if _swing_t > 0.0:
+		_swing_t -= delta
+		var k := 1.0 - _swing_t / 0.28
+		arm.rotation.x = sin(k * PI) * 1.6
+	else:
+		arm.rotation.x = 0.0
+
+	var ct := cur_tool() if is_multiplayer_authority() else tool
+	if ct != _shown_tool:
+		_shown_tool = ct
+		_set_tool_mesh(ct)
+
+	body_pivot.visible = alive
+	col_shape.disabled = not alive
+
+	var txt := ""
+	if is_bot:
+		txt = "%s [%s]\n♥ %d" % [display_name, world.DIFF_NAMES[diff], int(ceil(hp))]
+	else:
+		txt = "%s\n♥ %d" % [display_name, int(ceil(hp))]
+	if not alive:
+		txt = display_name + "\n✝"
+	if txt != _label_text:
+		_label_text = txt
+		label.text = txt
+		label.modulate = Color(1, 0.6, 0.5) if is_bot else Color(1, 1, 1)
+
+
+func _set_tool_mesh(t: String) -> void:
+	if t == "hand":
+		tool_mesh.mesh = null
+		return
+	var bm := BoxMesh.new()
+	var m := StandardMaterial3D.new()
+	match t:
+		"axe":
+			bm.size = Vector3(0.08, 0.08, 0.7)
+			m.albedo_color = Color(0.55, 0.4, 0.25)
+		"pick":
+			bm.size = Vector3(0.5, 0.08, 0.08)
+			m.albedo_color = Color(0.6, 0.6, 0.62)
+		"spear":
+			bm.size = Vector3(0.06, 0.06, 1.6)
+			m.albedo_color = Color(0.7, 0.55, 0.3)
+	tool_mesh.mesh = bm
+	tool_mesh.material_override = m

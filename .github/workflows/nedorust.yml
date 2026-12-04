@@ -1,0 +1,58 @@
+name: NedoRust APK
+on:
+  push:
+    paths: ['nedorust/**', '.github/workflows/nedorust.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Godot 4.3 + export templates
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -q Godot_v4.3-stable_export_templates.tpz
+          mv templates/* ~/.local/share/godot/export_templates/4.3.stable/
+      - name: Editor settings (SDK, keystore)
+        run: |
+          SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | $SDKM --licenses > /dev/null || true
+          $SDKM "build-tools;34.0.0" "platform-tools" > /dev/null
+          KS=$GITHUB_WORKSPACE/nedorust/debug.keystore
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres editor_settings-4.3.tres; do
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$ANDROID_HOME" "$JAVA_HOME" "$KS" > ~/.config/godot/$f
+          done
+          cat ~/.config/godot/editor_settings-4.3.tres
+      - name: Export APK
+        working-directory: nedorust
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/nedorust/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          godot --headless --import || true
+          godot --headless --export-debug "Android" build/NedoRust.apk
+          ls -la build
+          test -f build/NedoRust.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NedoRust-apk
+          path: nedorust/build/NedoRust.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nedorust-latest
+          name: НедоРаст (последняя сборка)
+          files: nedorust/build/NedoRust.apk
+          make_latest: false

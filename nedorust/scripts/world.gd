@@ -1,0 +1,681 @@
+extends Node3D
+## Мир: остров, ресурсы, спавн игроков и ботов, серверная логика (урон, добыча, крафт).
+
+const ActorScript := preload("res://scripts/actor.gd")
+const BotBrain := preload("res://scripts/bot_brain.gd")
+const HUDScript := preload("res://scripts/hud.gd")
+
+const SIZE := 160
+const HALF := 80
+const TREES := 110
+const ROCKS := 70
+const RES_HP := {"tree": 20, "rock": 16}
+const RESPAWN_RES := 90.0
+const RESPAWN_ACTOR := 5.0
+
+const TOOLS := {
+	"hand": {"name": "Кулаки", "dmg": 8.0, "wood": 1, "stone": 1, "cd": 0.55, "range": 2.3},
+	"axe": {"name": "Топор", "dmg": 16.0, "wood": 4, "stone": 1, "cd": 0.6, "range": 2.6},
+	"pick": {"name": "Кирка", "dmg": 14.0, "wood": 1, "stone": 4, "cd": 0.6, "range": 2.6},
+	"spear": {"name": "Копьё", "dmg": 30.0, "wood": 1, "stone": 1, "cd": 0.8, "range": 3.2},
+}
+const TOOL_ORDER := ["hand", "axe", "pick", "spear"]
+const RECIPES := {
+	"axe": {"wood": 10, "stone": 5},
+	"pick": {"wood": 10, "stone": 10},
+	"spear": {"wood": 25},
+}
+const DIFF_NAMES := ["", "Новичок", "Лёгкий", "Средний", "Сложный", "Кошмар"]
+
+var main: Node
+var noise := FastNoiseLite.new()
+var heights := PackedFloat32Array()
+var resources: Array = []
+var actors_root: Node3D
+var spawner: MultiplayerSpawner
+var terrain_root: Node3D
+var sun: DirectionalLight3D
+var env: Environment
+var grass_mmi: MultiMeshInstance3D
+var cam_pivot: Node3D
+var spring: SpringArm3D
+var camera: Camera3D
+var hud: CanvasLayer
+var local_actor = null
+var running := false
+var world_seed := 0
+var cam_yaw := 0.0
+var cam_pitch := -0.35
+var _bot_count := 0
+
+var _mat_cache := {}
+
+
+func _ready() -> void:
+	actors_root = Node3D.new()
+	actors_root.name = "Actors"
+	add_child(actors_root)
+	spawner = MultiplayerSpawner.new()
+	spawner.name = "Spawner"
+	add_child(spawner)
+	spawner.spawn_path = NodePath("../Actors")
+	spawner.spawn_function = _spawn_actor
+
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 35, 0)
+	sun.light_energy = 1.1
+	sun.directional_shadow_max_distance = 45.0
+	add_child(sun)
+
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.32, 0.55, 0.85)
+	sm.sky_horizon_color = Color(0.72, 0.82, 0.9)
+	sm.ground_horizon_color = Color(0.72, 0.82, 0.9)
+	sm.ground_bottom_color = Color(0.2, 0.3, 0.4)
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.8
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.72, 0.82, 0.9)
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	cam_pivot = Node3D.new()
+	add_child(cam_pivot)
+	spring = SpringArm3D.new()
+	spring.spring_length = 4.5
+	spring.margin = 0.3
+	cam_pivot.add_child(spring)
+	camera = Camera3D.new()
+	spring.add_child(camera)
+
+	hud = HUDScript.new()
+	hud.world = self
+	add_child(hud)
+	hud.visible = false
+
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	Settings.changed.connect(_apply_gfx)
+	_apply_gfx()
+
+
+# ---------------------------------------------------------------- графика
+
+func _apply_gfx() -> void:
+	sun.shadow_enabled = Settings.shadows
+	camera.far = Settings.view + 20.0
+	env.fog_density = 2.2 / maxf(Settings.view, 30.0)
+	if running:
+		_build_grass()
+
+
+func _mat(key: String, col: Color) -> StandardMaterial3D:
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.95
+	_mat_cache[key] = m
+	return m
+
+
+# ---------------------------------------------------------------- генерация
+
+func height_at(x: float, z: float) -> float:
+	if heights.is_empty():
+		return 0.0
+	var fx := clampf(x + HALF, 0.0, SIZE - 0.001)
+	var fz := clampf(z + HALF, 0.0, SIZE - 0.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var w := SIZE + 1
+	var h00 := heights[iz * w + ix]
+	var h10 := heights[iz * w + ix + 1]
+	var h01 := heights[(iz + 1) * w + ix]
+	var h11 := heights[(iz + 1) * w + ix + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func _raw_h(x: float, z: float) -> float:
+	var d := Vector2(x, z).length() / HALF
+	var base := noise.get_noise_2d(x, z) * 5.0 + 3.0
+	return base - smoothstep(0.55, 1.0, d) * 11.0
+
+
+func generate(s: int) -> void:
+	_clear_world()
+	world_seed = s
+	noise.seed = s
+	noise.frequency = 0.018
+	noise.fractal_octaves = 3
+	var w := SIZE + 1
+	heights.resize(w * w)
+	for z in w:
+		for x in w:
+			heights[z * w + x] = _raw_h(x - HALF, z - HALF)
+
+	terrain_root = Node3D.new()
+	terrain_root.name = "Terrain"
+	add_child(terrain_root)
+
+	# меш земли (шаг 2 м — легче для слабых телефонов)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := 2
+	for z in range(0, SIZE, step):
+		for x in range(0, SIZE, step):
+			var pts := [Vector2i(x, z), Vector2i(x + step, z), Vector2i(x, z + step), Vector2i(x + step, z + step)]
+			var v := []
+			for p in pts:
+				var h := heights[p.y * w + p.x]
+				v.append(Vector3(p.x - HALF, h, p.y - HALF))
+			for tri in [[0, 1, 2], [1, 3, 2]]:
+				var avg: float = (v[tri[0]].y + v[tri[1]].y + v[tri[2]].y) / 3.0
+				var col := Color(0.36, 0.6, 0.25)
+				if avg < 0.9:
+					col = Color(0.82, 0.76, 0.5)
+				elif avg > 6.0:
+					col = Color(0.5, 0.52, 0.45)
+				st.set_color(col)
+				for i in tri:
+					st.add_vertex(v[i])
+	st.generate_normals()
+	var tm := StandardMaterial3D.new()
+	tm.vertex_color_use_as_albedo = true
+	tm.roughness = 1.0
+	var terrain := MeshInstance3D.new()
+	terrain.mesh = st.commit()
+	terrain.material_override = tm
+	terrain_root.add_child(terrain)
+
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var hs := HeightMapShape3D.new()
+	hs.map_width = w
+	hs.map_depth = w
+	hs.map_data = heights
+	cs.shape = hs
+	body.add_child(cs)
+	terrain_root.add_child(body)
+
+	var water := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(600, 600)
+	water.mesh = pm
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.15, 0.4, 0.6, 0.85)
+	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wm.roughness = 0.2
+	water.material_override = wm
+	water.position.y = -0.1
+	terrain_root.add_child(water)
+
+	# ресурсы
+	var rng := RandomNumberGenerator.new()
+	rng.seed = s
+	resources.clear()
+	var placed: Array = []
+	var tries := 0
+	while resources.size() < TREES + ROCKS and tries < 20000:
+		tries += 1
+		var t := "tree" if resources.size() < TREES else "rock"
+		var x := rng.randf_range(-HALF + 8, HALF - 8)
+		var z := rng.randf_range(-HALF + 8, HALF - 8)
+		var h := height_at(x, z)
+		if h < 1.1:
+			continue
+		var ok := true
+		for p in placed:
+			if Vector2(x, z).distance_to(p) < 3.2:
+				ok = false
+				break
+		if not ok:
+			continue
+		placed.append(Vector2(x, z))
+		var sc := rng.randf_range(0.8, 1.3)
+		var r := {"id": resources.size(), "type": t, "item": "wood" if t == "tree" else "stone",
+			"pos": Vector3(x, h, z), "hp": RES_HP[t], "alive": true, "node": null, "scale": sc}
+		r.node = _make_res_node(r)
+		resources.append(r)
+	running = true
+	_build_grass()
+
+
+func _make_res_node(r: Dictionary) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.position = r.pos
+	b.scale = Vector3.ONE * float(r.scale)
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	if r.type == "tree":
+		sh.radius = 0.35
+		sh.height = 3.0
+		cs.position.y = 1.5
+		var trunk := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.18
+		cm.bottom_radius = 0.3
+		cm.height = 2.2
+		cm.radial_segments = 6
+		cm.rings = 1
+		trunk.mesh = cm
+		trunk.position.y = 1.1
+		trunk.material_override = _mat("trunk", Color(0.42, 0.28, 0.16))
+		b.add_child(trunk)
+		for i in 2:
+			var crown := MeshInstance3D.new()
+			var cc := CylinderMesh.new()
+			cc.top_radius = 0.0
+			cc.bottom_radius = 1.5 - i * 0.45
+			cc.height = 2.4 - i * 0.4
+			cc.radial_segments = 7
+			cc.rings = 1
+			crown.mesh = cc
+			crown.position.y = 2.6 + i * 1.2
+			crown.material_override = _mat("leaf%d" % i, Color(0.17, 0.42 + i * 0.06, 0.2))
+			b.add_child(crown)
+	else:
+		sh.radius = 0.9
+		sh.height = 1.2
+		cs.position.y = 0.4
+		var rock := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 1.0
+		sp.height = 1.4
+		sp.radial_segments = 7
+		sp.rings = 4
+		rock.mesh = sp
+		rock.position.y = 0.3
+		rock.rotation.y = randf() * TAU
+		rock.material_override = _mat("rock", Color(0.52, 0.53, 0.55))
+		b.add_child(rock)
+	cs.shape = sh
+	b.add_child(cs)
+	terrain_root.add_child(b)
+	return b
+
+
+func _build_grass() -> void:
+	if grass_mmi:
+		grass_mmi.queue_free()
+		grass_mmi = null
+	if Settings.grass <= 0 or terrain_root == null:
+		return
+	var blade := CylinderMesh.new()
+	blade.top_radius = 0.0
+	blade.bottom_radius = 0.07
+	blade.height = 0.45
+	blade.radial_segments = 3
+	blade.rings = 1
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = blade
+	mm.instance_count = Settings.grass
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed + 7
+	var i := 0
+	var tries := 0
+	while i < Settings.grass and tries < Settings.grass * 6:
+		tries += 1
+		var x := rng.randf_range(-HALF, HALF)
+		var z := rng.randf_range(-HALF, HALF)
+		var h := height_at(x, z)
+		if h < 1.0 or h > 6.0:
+			continue
+		var tf := Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), Vector3(x, h + 0.2, z))
+		mm.set_instance_transform(i, tf)
+		i += 1
+	mm.visible_instance_count = i
+	grass_mmi = MultiMeshInstance3D.new()
+	grass_mmi.multimesh = mm
+	grass_mmi.material_override = _mat("grass", Color(0.3, 0.55, 0.2))
+	grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	terrain_root.add_child(grass_mmi)
+
+
+func _clear_world() -> void:
+	running = false
+	if terrain_root:
+		terrain_root.queue_free()
+		terrain_root = null
+	grass_mmi = null
+	resources.clear()
+	heights = PackedFloat32Array()
+
+
+func random_land() -> Vector3:
+	for i in 200:
+		var x := randf_range(-HALF + 12, HALF - 12)
+		var z := randf_range(-HALF + 12, HALF - 12)
+		var h := height_at(x, z)
+		if h > 1.2:
+			return Vector3(x, h + 1.5, z)
+	return Vector3(0, 10, 0)
+
+
+# ---------------------------------------------------------------- старт / выход
+
+func start_server(bots: Array) -> void:
+	generate(randi())
+	_bot_count = 0
+	spawn_player(1, Settings.player_name)
+	for b in bots:
+		spawn_bot(int(b.get("diff", 3)))
+	_show_hud()
+
+
+func start_client() -> void:
+	_show_hud()
+	hud.feed("Подключено. Загружаю остров…")
+
+
+func _show_hud() -> void:
+	hud.visible = true
+	hud.on_start()
+
+
+func reset() -> void:
+	for c in actors_root.get_children():
+		c.queue_free()
+	local_actor = null
+	_clear_world()
+	hud.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func spawn_player(peer: int, nm: String) -> void:
+	var d := {"id": "P%d" % peer, "peer": peer, "nm": nm, "bot": false, "diff": 0,
+		"pos": random_land(), "hue": randf()}
+	spawner.spawn(d)
+	var a = actors_root.get_node_or_null(d.id)
+	if a:
+		send_inv(a)
+
+
+func spawn_bot(diff: int) -> void:
+	_bot_count += 1
+	var d := {"id": "B%d" % _bot_count, "peer": 1, "nm": "Бот %d" % _bot_count, "bot": true,
+		"diff": clampi(diff, 1, 5), "pos": random_land(), "hue": randf()}
+	spawner.spawn(d)
+
+
+func _spawn_actor(d: Dictionary) -> Node:
+	var a = ActorScript.new()
+	a.name = d.id
+	a.setup(d, self)
+	if d.bot and multiplayer.is_server():
+		a.brain = BotBrain.new(a, self)
+	return a
+
+
+func set_local(a) -> void:
+	local_actor = a
+	cam_yaw = a.yaw + PI
+	spring.clear_excluded_objects()
+	spring.add_excluded_object(a.get_rid())
+	camera.current = true
+	hud.bind(a)
+
+
+func _on_peer_connected(id: int) -> void:
+	if not multiplayer.is_server() or not running:
+		return
+	var dead := []
+	for r in resources:
+		if not r.alive:
+			dead.append(r.id)
+	cl_setup.rpc_id(id, world_seed, dead)
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var a = actors_root.get_node_or_null("P%d" % id)
+	if a:
+		feed_all("%s вышел" % a.display_name)
+		a.queue_free()
+
+
+# ---------------------------------------------------------------- RPC
+
+@rpc("authority", "call_remote", "reliable")
+func cl_setup(s: int, dead: Array) -> void:
+	generate(s)
+	for id in dead:
+		_set_res(int(id), false)
+	srv_join.rpc_id(1, Settings.player_name)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_join(nm: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	if actors_root.has_node("P%d" % id):
+		return
+	nm = nm.strip_edges().substr(0, 16)
+	if nm == "":
+		nm = "Игрок"
+	spawn_player(id, nm)
+	feed_all("%s зашёл на остров" % nm)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_action(kind: String, target: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var a = actors_root.get_node_or_null("P%d" % _sender())
+	if a == null or not a.alive:
+		return
+	var t: Dictionary = TOOLS[a.cur_tool()]
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - a.last_hit < t.cd * 0.75:
+		return
+	a.last_hit = now
+	do_action(a, kind, target)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_craft(item: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var a = actors_root.get_node_or_null("P%d" % _sender())
+	if a:
+		server_craft(a, item)
+
+
+@rpc("authority", "call_local", "reliable")
+func res_set(id: int, alive: bool) -> void:
+	_set_res(id, alive)
+
+
+@rpc("authority", "call_local", "reliable")
+func cl_inv(inv: Dictionary) -> void:
+	if local_actor:
+		local_actor.inv = inv
+		hud.refresh()
+
+
+@rpc("authority", "call_local", "reliable")
+func cl_feed(text: String) -> void:
+	hud.feed(text)
+
+
+@rpc("authority", "call_local", "reliable")
+func cl_respawn(pos: Vector3) -> void:
+	if local_actor:
+		local_actor.position = pos
+		local_actor.velocity = Vector3.ZERO
+
+
+func _sender() -> int:
+	var id := multiplayer.get_remote_sender_id()
+	return 1 if id == 0 else id
+
+
+func _set_res(id: int, alive: bool) -> void:
+	if id < 0 or id >= resources.size():
+		return
+	var r: Dictionary = resources[id]
+	r.alive = alive
+	if alive:
+		r.hp = RES_HP[r.type]
+	var n: StaticBody3D = r.node
+	if n:
+		n.visible = alive
+		n.process_mode = Node.PROCESS_MODE_INHERIT if alive else Node.PROCESS_MODE_DISABLED
+		for c in n.get_children():
+			if c is CollisionShape3D:
+				c.set_deferred("disabled", not alive)
+
+
+# ---------------------------------------------------------------- серверная логика
+
+func feed_all(text: String) -> void:
+	cl_feed.rpc(text)
+
+
+func send_inv(a) -> void:
+	if a.is_bot:
+		return
+	cl_inv.rpc_id(a.peer_id, a.inv)
+
+
+func do_action(a, kind: String, target: String) -> void:
+	var t: Dictionary = TOOLS[a.cur_tool()]
+	if kind == "res":
+		var id := int(target)
+		if id < 0 or id >= resources.size():
+			return
+		var r: Dictionary = resources[id]
+		if not r.alive:
+			return
+		var p: Vector3 = r.pos
+		if Vector2(a.position.x - p.x, a.position.z - p.z).length() > t.range + 2.0:
+			return
+		var amount := mini(int(t[r.item]), int(r.hp))
+		r.hp -= amount
+		a.inv[r.item] = int(a.inv.get(r.item, 0)) + amount
+		send_inv(a)
+		if r.hp <= 0:
+			res_set.rpc(id, false)
+			get_tree().create_timer(RESPAWN_RES).timeout.connect(func():
+				if running and id < resources.size():
+					res_set.rpc(id, true))
+	elif kind == "hit":
+		var v = actors_root.get_node_or_null(target)
+		if v == null or v == a or not v.alive:
+			return
+		if a.position.distance_to(v.position) > t.range + 2.0:
+			return
+		damage(v, t.dmg * a.dmg_mult, a)
+
+
+func damage(v, dmg: float, by) -> void:
+	v.hp = maxf(0.0, v.hp - dmg)
+	v.last_dmg = Time.get_ticks_msec() / 1000.0
+	if v.hp <= 0.0:
+		kill(v, by)
+
+
+func kill(v, by) -> void:
+	v.alive = false
+	if by:
+		by.kills += 1
+		for item in ["wood", "stone"]:
+			var half := int(v.inv.get(item, 0)) / 2
+			by.inv[item] = int(by.inv.get(item, 0)) + half
+			v.inv[item] = 0
+		send_inv(by)
+		feed_all("%s убил(а) %s" % [by.display_name, v.display_name])
+	send_inv(v)
+	var vname: String = v.name
+	get_tree().create_timer(RESPAWN_ACTOR).timeout.connect(func():
+		var x = actors_root.get_node_or_null(vname)
+		if x == null:
+			return
+		var pos := random_land()
+		x.hp = x.max_hp
+		x.alive = true
+		if x.is_bot:
+			x.position = pos
+			x.velocity = Vector3.ZERO
+		else:
+			cl_respawn.rpc_id(x.peer_id, pos))
+
+
+func can_craft(a, item: String) -> bool:
+	if not RECIPES.has(item) or int(a.inv.get(item, 0)) > 0:
+		return false
+	var rec: Dictionary = RECIPES[item]
+	for k in rec:
+		if int(a.inv.get(k, 0)) < int(rec[k]):
+			return false
+	return true
+
+
+func server_craft(a, item: String) -> bool:
+	if not can_craft(a, item):
+		return false
+	var rec: Dictionary = RECIPES[item]
+	for k in rec:
+		a.inv[k] = int(a.inv[k]) - int(rec[k])
+	a.inv[item] = 1
+	send_inv(a)
+	return true
+
+
+func find_target(a, rng: float) -> Dictionary:
+	var fwd := Vector3(sin(a.yaw), 0, cos(a.yaw))
+	var best := {}
+	var best_score := 1e9
+	for o in actors_root.get_children():
+		if o == a or not o.alive:
+			continue
+		var dv: Vector3 = o.position - a.position
+		dv.y = 0
+		var dist := dv.length()
+		if dist > rng + 0.4:
+			continue
+		var score := dist - fwd.dot(dv.normalized()) * 1.5 - 1.0
+		if score < best_score:
+			best_score = score
+			best = {"kind": "hit", "id": str(o.name), "pos": o.position}
+	for r in resources:
+		if not r.alive:
+			continue
+		var p: Vector3 = r.pos
+		var dv := Vector3(p.x - a.position.x, 0, p.z - a.position.z)
+		var reach := rng + (0.9 if r.type == "rock" else 0.4) * float(r.scale)
+		var dist := dv.length()
+		if dist > reach:
+			continue
+		var score := dist - fwd.dot(dv.normalized()) * 1.5
+		if score < best_score:
+			best_score = score
+			best = {"kind": "res", "id": str(r.id), "pos": p}
+	return best
+
+
+func _physics_process(delta: float) -> void:
+	if not running:
+		return
+	if multiplayer.multiplayer_peer and multiplayer.is_server():
+		var now := Time.get_ticks_msec() / 1000.0
+		for a in actors_root.get_children():
+			if a.alive and a.hp < a.max_hp and now - a.last_dmg > 6.0:
+				a.hp = minf(a.max_hp, a.hp + 4.0 * delta)
+
+
+func _process(_delta: float) -> void:
+	if local_actor and is_instance_valid(local_actor):
+		cam_pivot.position = local_actor.position + Vector3(0, 1.6, 0)
+		cam_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0)
