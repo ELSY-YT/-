@@ -25,6 +25,7 @@ const RECIPES := {
 	"pick": {"wood": 10, "stone": 10},
 	"spear": {"wood": 25},
 }
+const WATER_SHADER := preload("res://scripts/water.gdshader")
 const DIFF_NAMES := ["", "Новичок", "Лёгкий", "Средний", "Сложный", "Кошмар"]
 
 var main: Node
@@ -45,7 +46,12 @@ var local_actor = null
 var running := false
 var world_seed := 0
 var cam_yaw := 0.0
-var cam_pitch := -0.35
+var cam_pitch := 0.0
+var viewmodel: Node3D
+var vm_hand: MeshInstance3D
+var vm_tool: Node3D
+var _vm_shown := "-"
+var _bob := 0.0
 var _bot_count := 0
 
 var _mat_cache := {}
@@ -63,10 +69,12 @@ func _ready() -> void:
 
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42, 35, 0)
-	sun.light_energy = 1.2
+	sun.light_energy = 1.0
 	sun.light_color = Color(1.0, 0.94, 0.84)
 	sun.shadow_blur = 1.5
-	sun.directional_shadow_max_distance = 45.0
+	sun.directional_shadow_max_distance = 40.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.shadow_bias = 0.05
 	add_child(sun)
 
 	env = Environment.new()
@@ -98,11 +106,27 @@ func _ready() -> void:
 	cam_pivot = Node3D.new()
 	add_child(cam_pivot)
 	spring = SpringArm3D.new()
-	spring.spring_length = 4.5
+	spring.spring_length = 0.0
 	spring.margin = 0.3
 	cam_pivot.add_child(spring)
 	camera = Camera3D.new()
+	camera.near = 0.05
+	camera.fov = 75.0
 	spring.add_child(camera)
+	viewmodel = Node3D.new()
+	camera.add_child(viewmodel)
+	vm_hand = MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(0.08, 0.08, 0.3)
+	vm_hand.mesh = hb
+	var skin := StandardMaterial3D.new()
+	skin.albedo_color = Color(0.9, 0.74, 0.6)
+	vm_hand.material_override = skin
+	vm_hand.position = Vector3(0, 0, 0.1)
+	viewmodel.add_child(vm_hand)
+	vm_tool = Node3D.new()
+	vm_tool.position = Vector3(0, 0, -0.08)
+	viewmodel.add_child(vm_tool)
 
 	hud = HUDScript.new()
 	hud.world = self
@@ -161,8 +185,8 @@ func _raw_h(x: float, z: float) -> float:
 
 
 func _ground_color(h: float, v: float) -> Color:
-	var sand := Color(0.76, 0.7, 0.52)
-	var grass := Color(0.33, 0.5, 0.26).lerp(Color(0.42, 0.55, 0.3), v * 0.5 + 0.5)
+	var sand := Color(0.66, 0.6, 0.45)
+	var grass := Color(0.3, 0.45, 0.23).lerp(Color(0.38, 0.5, 0.26), v * 0.5 + 0.5)
 	var rock := Color(0.48, 0.48, 0.44)
 	if h < 0.6:
 		return sand
@@ -192,7 +216,7 @@ func generate(s: int) -> void:
 	# меш земли (шаг 2 м — легче для слабых телефонов), цвет по вершинам, сглаженные нормали
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var step := 2
+	var step := 1 if Settings.view >= 200.0 else 2
 	var n := SIZE / step + 1
 	var cn := FastNoiseLite.new()
 	cn.seed = s + 3
@@ -236,11 +260,10 @@ func generate(s: int) -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(600, 600)
 	water.mesh = pm
-	var wm := StandardMaterial3D.new()
-	wm.albedo_color = Color(0.16, 0.36, 0.42, 0.88)
-	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wm.roughness = 0.35
-	wm.metallic_specular = 0.3
+	pm.subdivide_width = 60
+	pm.subdivide_depth = 60
+	var wm := ShaderMaterial.new()
+	wm.shader = WATER_SHADER
 	water.material_override = wm
 	water.position.y = -0.1
 	terrain_root.add_child(water)
@@ -297,16 +320,17 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 		trunk.position.y = 1.1
 		trunk.material_override = _mat("trunk", Color(0.36, 0.26, 0.18))
 		b.add_child(trunk)
-		for i in 2:
+		b.rotation.y = float(int(r.id) * 37 % 360) * 0.01745
+		for i in 3:
 			var crown := MeshInstance3D.new()
 			var cc := CylinderMesh.new()
 			cc.top_radius = 0.0
-			cc.bottom_radius = 1.5 - i * 0.45
-			cc.height = 2.4 - i * 0.4
-			cc.radial_segments = 7
+			cc.bottom_radius = 1.6 - i * 0.42
+			cc.height = 2.0 - i * 0.3
+			cc.radial_segments = 8
 			cc.rings = 1
 			crown.mesh = cc
-			crown.position.y = 2.6 + i * 1.2
+			crown.position.y = 2.3 + i * 0.95
 			var tint := int(r.id) % 3
 			crown.material_override = _mat("leaf%d_%d" % [i, tint], [Color(0.2, 0.38, 0.22), Color(0.24, 0.42, 0.2), Color(0.18, 0.34, 0.24)][tint].lightened(i * 0.06))
 			b.add_child(crown)
@@ -318,11 +342,14 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 		var sp := SphereMesh.new()
 		sp.radius = 1.0
 		sp.height = 1.4
-		sp.radial_segments = 7
-		sp.rings = 4
+		sp.radial_segments = 9
+		sp.rings = 5
 		rock.mesh = sp
 		rock.position.y = 0.3
-		rock.rotation.y = randf() * TAU
+		var rr := RandomNumberGenerator.new()
+		rr.seed = int(r.id) * 31 + world_seed
+		rock.rotation = Vector3(rr.randf_range(-0.2, 0.2), rr.randf() * TAU, rr.randf_range(-0.2, 0.2))
+		rock.scale = Vector3(rr.randf_range(0.8, 1.3), rr.randf_range(0.7, 1.1), rr.randf_range(0.8, 1.2))
 		rock.material_override = _mat("rock", Color(0.5, 0.48, 0.45))
 		b.add_child(rock)
 	cs.shape = sh
@@ -339,8 +366,8 @@ func _build_grass() -> void:
 		return
 	var blade := CylinderMesh.new()
 	blade.top_radius = 0.0
-	blade.bottom_radius = 0.07
-	blade.height = 0.45
+	blade.bottom_radius = 0.06
+	blade.height = 0.38
 	blade.radial_segments = 3
 	blade.rings = 1
 	var mm := MultiMesh.new()
@@ -359,16 +386,18 @@ func _build_grass() -> void:
 		var h := height_at(x, z)
 		if h < 1.0 or h > 6.0:
 			continue
-		var tf := Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), Vector3(x, h + 0.2, z))
+		var sc := rng.randf_range(0.7, 1.5)
+		var bs := Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3(1, 0, 0), rng.randf_range(-0.25, 0.25)).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.4), sc))
+		var tf := Transform3D(bs, Vector3(x, h + 0.2, z))
 		mm.set_instance_transform(i, tf)
-		mm.set_instance_color(i, Color(0.3, 0.5, 0.22).lerp(Color(0.45, 0.55, 0.28), rng.randf()))
+		mm.set_instance_color(i, Color(0.27, 0.42, 0.2).lerp(Color(0.38, 0.5, 0.24), rng.randf()))
 		i += 1
 	mm.visible_instance_count = i
 	grass_mmi = MultiMeshInstance3D.new()
 	grass_mmi.multimesh = mm
 	var gm := StandardMaterial3D.new()
 	gm.vertex_color_use_as_albedo = true
-	gm.roughness = 1.0
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	grass_mmi.material_override = gm
 	grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terrain_root.add_child(grass_mmi)
@@ -453,6 +482,7 @@ func _spawn_actor(d: Dictionary) -> Node:
 func set_local(a) -> void:
 	local_actor = a
 	cam_yaw = a.yaw + PI
+	cam_pitch = 0.0
 	spring.clear_excluded_objects()
 	spring.add_excluded_object(a.get_rid())
 	camera.current = true
@@ -711,5 +741,27 @@ func _physics_process(delta: float) -> void:
 
 func _process(_delta: float) -> void:
 	if local_actor and is_instance_valid(local_actor):
-		cam_pivot.position = local_actor.position + Vector3(0, 1.6, 0)
+		cam_pivot.position = local_actor.position + Vector3(0, 1.62, 0)
 		cam_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0)
+		_update_viewmodel(_delta)
+
+
+func _update_viewmodel(delta: float) -> void:
+	var a = local_actor
+	viewmodel.visible = a.alive
+	var t: String = a.cur_tool()
+	if t != _vm_shown:
+		_vm_shown = t
+		for c in vm_tool.get_children():
+			c.queue_free()
+		if t != "hand":
+			vm_tool.add_child(ActorScript.make_tool(t))
+	var spd := Vector2(a.velocity.x, a.velocity.z).length()
+	if spd > 0.5 and a.is_on_floor():
+		_bob += delta * spd * 1.8
+	var bob := Vector3(sin(_bob) * 0.015, -absf(cos(_bob)) * 0.02, 0)
+	# взмах: поворот кисти вниз-вперёд
+	var swing: float = a.arm.rotation.x
+	viewmodel.scale = Vector3.ONE * 0.7
+	viewmodel.position = Vector3(0.3, -0.27, -0.62) + bob + Vector3(0, -swing * 0.04, -swing * 0.08)
+	viewmodel.rotation = Vector3(0.15 - swing * 0.9, 0.12, 0.05)

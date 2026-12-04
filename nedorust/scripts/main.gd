@@ -149,4 +149,15 @@ func _shot() -> void:
 	await get_tree().create_timer(2.0).timeout
 	print("moved=%.2f" % world.local_actor.position.distance_to(p0))
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_game.png")
+	world.local_actor.inv["axe"] = 1
+	var tap := InputEventScreenTouch.new()
+	tap.index = 1
+	tap.position = world.hud.slot_rect(1).get_center()
+	tap.pressed = true
+	Input.parse_input_event(tap)
+	await get_tree().create_timer(0.5).timeout
+	print("tool=%s" % world.local_actor.cur_tool())
+	world.local_actor.try_attack()
+	await get_tree().create_timer(0.12).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_axe.png")
 	get_tree().quit()

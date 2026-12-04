@@ -118,7 +118,8 @@ func _build() -> void:
 	hand.material_override = mat
 	arm.add_child(hand)
 	tool_mesh = MeshInstance3D.new()
-	tool_mesh.position = Vector3(0, -0.45, 0.25)
+	tool_mesh.position = Vector3(0, -0.45, 0.05)
+	tool_mesh.rotation.y = PI
 	arm.add_child(tool_mesh)
 
 	label = Label3D.new()
@@ -221,7 +222,9 @@ func _physics_process(delta: float) -> void:
 		position = world.random_land()
 		velocity = Vector3.ZERO
 
-	if dir.length() > 0.1:
+	if not is_bot:
+		yaw = world.cam_yaw + PI   # вид от первого лица: смотрим туда же, куда камера
+	elif dir.length() > 0.1:
 		yaw = lerp_angle(yaw, atan2(dir.x, dir.z), clampf(delta * 12.0, 0.0, 1.0))
 	body_pivot.rotation.y = yaw
 	net_pos = position
@@ -256,8 +259,6 @@ func try_attack() -> void:
 	var tgt: Dictionary = world.find_target(self, t.range)
 	if tgt.is_empty():
 		return
-	var dv: Vector3 = tgt.pos - position
-	yaw = atan2(dv.x, dv.z)
 	world.srv_action.rpc_id(1, tgt.kind, tgt.id)
 
 
@@ -277,7 +278,7 @@ func _process(delta: float) -> void:
 		_shown_tool = ct
 		_set_tool_mesh(ct)
 
-	body_pivot.visible = alive
+	body_pivot.visible = alive and not is_local()
 	col_shape.disabled = not alive
 
 	var txt := ""
@@ -294,20 +295,40 @@ func _process(delta: float) -> void:
 
 
 func _set_tool_mesh(t: String) -> void:
-	if t == "hand":
-		tool_mesh.mesh = null
-		return
+	for c in tool_mesh.get_children():
+		c.queue_free()
+	if t != "hand":
+		tool_mesh.add_child(make_tool(t))
+
+
+static func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.rotation = rot
 	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.8
+	mi.material_override = m
+	parent.add_child(mi)
+
+
+## Модель инструмента: рукоять вдоль -Z (вперёд от руки).
+static func make_tool(t: String) -> Node3D:
+	var n := Node3D.new()
+	var wood := Color(0.5, 0.36, 0.22)
+	var metal := Color(0.7, 0.71, 0.74)
+	var stone := Color(0.55, 0.53, 0.5)
 	match t:
 		"axe":
-			bm.size = Vector3(0.08, 0.08, 0.7)
-			m.albedo_color = Color(0.55, 0.4, 0.25)
+			_box(n, Vector3(0.05, 0.05, 0.62), Vector3(0, 0, -0.28), wood)
+			_box(n, Vector3(0.04, 0.2, 0.14), Vector3(0, 0.09, -0.55), stone)
 		"pick":
-			bm.size = Vector3(0.5, 0.08, 0.08)
-			m.albedo_color = Color(0.6, 0.6, 0.62)
+			_box(n, Vector3(0.05, 0.05, 0.62), Vector3(0, 0, -0.28), wood)
+			_box(n, Vector3(0.05, 0.46, 0.06), Vector3(0, 0, -0.57), stone)
 		"spear":
-			bm.size = Vector3(0.06, 0.06, 1.6)
-			m.albedo_color = Color(0.7, 0.55, 0.3)
-	tool_mesh.mesh = bm
-	tool_mesh.material_override = m
+			_box(n, Vector3(0.04, 0.04, 1.5), Vector3(0, 0, -0.6), wood)
+			_box(n, Vector3(0.07, 0.07, 0.22), Vector3(0, 0, -1.42), metal, Vector3(0, 0, PI / 4))
+	return n

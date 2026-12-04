@@ -215,7 +215,7 @@ func _build_gfx() -> void:
 	_gfx_widgets["preset"] = ob
 	_slider(v, "render_scale", "Разрешение 3D", 0.4, 1.0, 0.05, "%d%%", 100.0)
 	_slider(v, "view", "Дальность", 40, 220, 10, "%d м", 1.0)
-	_slider(v, "grass", "Трава", 0, 4000, 100, "%d", 1.0)
+	_slider(v, "grass", "Трава", 0, 12000, 500, "%d", 1.0)
 	_slider(v, "fps", "Лимит FPS", 30, 60, 15, "%d", 1.0)
 	_slider(v, "sens", "Чувствительность", 0.1, 1.0, 0.05, "%.2f", 1.0)
 	var sh := CheckButton.new()
