@@ -15,7 +15,7 @@ var _gfx_widgets := {}
 var _in_game := false
 var shade: TextureRect
 const ACCENT := Color(0.91, 0.45, 0.17)
-const VERSION := "0.3"
+const VERSION := "0.1.3"
 
 
 func _ready() -> void:
