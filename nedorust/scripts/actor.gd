@@ -38,6 +38,11 @@ var jump_req := false
 
 var body_pivot: Node3D
 var arm: Node3D
+var arm_l: Node3D
+var legs: Array = []
+var _walk := 0.0
+var swing_k := 0.0
+var _prev_pos := Vector3.ZERO
 var tool_mesh: MeshInstance3D
 var label: Label3D
 var col_shape: CollisionShape3D
@@ -56,7 +61,7 @@ func setup(d: Dictionary, w) -> void:
 	diff = int(d.get("diff", 0))
 	position = d.pos
 	net_pos = position
-	color = Color.from_hsv(float(d.hue), 0.42, 0.82)
+	color = Color.from_hsv(float(d.hue), 0.55, 0.62)
 	_build()
 	set_multiplayer_authority(peer_id, true)
 	get_node("StateSync").set_multiplayer_authority(1)
@@ -73,52 +78,71 @@ func _build() -> void:
 
 	body_pivot = Node3D.new()
 	add_child(body_pivot)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	var body := MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.35
-	cm.height = 1.3
-	cm.radial_segments = 8
-	cm.rings = 2
-	body.mesh = cm
-	body.position.y = 0.75
-	body.material_override = mat
-	body_pivot.add_child(body)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (display_name + str(peer_id)).hash()
+	var shirt := _m(color)
+	var pants := _m([Color(0.22, 0.24, 0.28), Color(0.3, 0.27, 0.2), Color(0.2, 0.26, 0.22)][rng.randi() % 3])
+	var skin := _m([Color(0.93, 0.78, 0.64), Color(0.8, 0.62, 0.48), Color(0.6, 0.44, 0.32)][rng.randi() % 3])
+	var hair := _m([Color(0.15, 0.11, 0.08), Color(0.45, 0.3, 0.15), Color(0.75, 0.62, 0.35), Color(0.1, 0.1, 0.1)][rng.randi() % 4])
+	var boot := _m(Color(0.16, 0.12, 0.1))
+	var dark := _m(Color(0.06, 0.06, 0.07))
+	var bag := _m(Color(0.36, 0.3, 0.2))
+
+	# ноги
+	legs.clear()
+	for sx in [-1.0, 1.0]:
+		var hip := Node3D.new()
+		hip.position = Vector3(0.12 * sx, 0.86, 0)
+		body_pivot.add_child(hip)
+		_part(hip, Vector3(0.17, 0.5, 0.19), Vector3(0, -0.24, 0), pants)
+		_part(hip, Vector3(0.15, 0.36, 0.17), Vector3(0, -0.62, 0), pants)
+		_part(hip, Vector3(0.17, 0.12, 0.27), Vector3(0, -0.8, 0.04), boot)
+		legs.append(hip)
+	# корпус
+	_part(body_pivot, Vector3(0.48, 0.34, 0.27), Vector3(0, 1.32, 0), shirt)
+	_part(body_pivot, Vector3(0.42, 0.26, 0.24), Vector3(0, 1.05, 0), shirt)
+	_part(body_pivot, Vector3(0.44, 0.07, 0.26), Vector3(0, 0.9, 0), dark)
+	_part(body_pivot, Vector3(0.34, 0.42, 0.14), Vector3(0, 1.22, -0.2), bag)
+	_part(body_pivot, Vector3(0.12, 0.1, 0.12), Vector3(0, 1.53, 0), skin)
+	# голова
 	var head := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.24
-	sm.height = 0.48
-	sm.radial_segments = 8
-	sm.rings = 4
+	sm.radius = 0.19
+	sm.height = 0.42
+	sm.radial_segments = 14
+	sm.rings = 8
 	head.mesh = sm
-	head.position.y = 1.62
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color(0.93, 0.78, 0.64)
+	head.position.y = 1.74
 	head.material_override = skin
 	body_pivot.add_child(head)
-	var visor := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.3, 0.08, 0.05)
-	visor.mesh = bm
-	visor.position = Vector3(0, 1.66, 0.22)
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.08, 0.08, 0.1)
-	visor.material_override = dark
-	body_pivot.add_child(visor)
+	var hair_mi := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.205
+	hm.height = 0.3
+	hm.radial_segments = 14
+	hm.rings = 6
+	hm.is_hemisphere = true
+	hair_mi.mesh = hm
+	hair_mi.position = Vector3(0, 1.79, -0.015)
+	hair_mi.material_override = hair
+	body_pivot.add_child(hair_mi)
+	for ex in [-0.07, 0.07]:
+		_part(body_pivot, Vector3(0.045, 0.05, 0.03), Vector3(ex, 1.76, 0.175), dark)
+	_part(body_pivot, Vector3(0.05, 0.07, 0.05), Vector3(0, 1.7, 0.19), skin)
 
+	# руки: левая для ходьбы, правая (arm) — удар и инструмент
+	arm_l = Node3D.new()
+	arm_l.position = Vector3(-0.31, 1.45, 0)
+	body_pivot.add_child(arm_l)
+	_part(arm_l, Vector3(0.13, 0.32, 0.14), Vector3(0, -0.14, 0), shirt)
+	_part(arm_l, Vector3(0.11, 0.3, 0.12), Vector3(0, -0.43, 0), skin)
 	arm = Node3D.new()
-	arm.position = Vector3(0.42, 1.15, 0.05)
+	arm.position = Vector3(0.31, 1.45, 0)
 	body_pivot.add_child(arm)
-	var hand := MeshInstance3D.new()
-	var hb := BoxMesh.new()
-	hb.size = Vector3(0.14, 0.5, 0.14)
-	hand.mesh = hb
-	hand.position.y = -0.22
-	hand.material_override = mat
-	arm.add_child(hand)
+	_part(arm, Vector3(0.13, 0.32, 0.14), Vector3(0, -0.14, 0), shirt)
+	_part(arm, Vector3(0.11, 0.3, 0.12), Vector3(0, -0.43, 0), skin)
 	tool_mesh = MeshInstance3D.new()
-	tool_mesh.position = Vector3(0, -0.45, 0.05)
+	tool_mesh.position = Vector3(0, -0.56, 0.02)
 	tool_mesh.rotation.y = PI
 	arm.add_child(tool_mesh)
 
@@ -154,6 +178,24 @@ func _build() -> void:
 		cfg2.property_set_replication_mode(np, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	ss.replication_config = cfg2
 	add_child(ss)
+
+
+func _m(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.9
+	return m
+
+
+func _part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
 
 
 func _ready() -> void:
@@ -269,9 +311,25 @@ func _process(delta: float) -> void:
 	if _swing_t > 0.0:
 		_swing_t -= delta
 		var k := 1.0 - _swing_t / 0.28
-		arm.rotation.x = sin(k * PI) * 1.6
+		swing_k = sin(k * PI)
+		arm.rotation.x = -swing_k * 1.7
 	else:
+		swing_k = 0.0
 		arm.rotation.x = 0.0
+	# ходьба
+	var mv := Vector2(position.x - _prev_pos.x, position.z - _prev_pos.z).length() / maxf(delta, 0.001)
+	_prev_pos = position
+	if mv > 0.4:
+		_walk += delta * mv * 1.9
+	else:
+		_walk = lerpf(_walk, roundf(_walk / PI) * PI, clampf(delta * 8.0, 0.0, 1.0))
+	var sw := sin(_walk) * 0.65
+	if legs.size() == 2:
+		legs[0].rotation.x = sw
+		legs[1].rotation.x = -sw
+	arm_l.rotation.x = -sw * 0.8
+	if _swing_t <= 0.0:
+		arm.rotation.x = sw * 0.8
 
 	var ct := cur_tool() if is_multiplayer_authority() else tool
 	if ct != _shown_tool:

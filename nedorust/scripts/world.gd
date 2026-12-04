@@ -55,6 +55,9 @@ var _bob := 0.0
 var _bot_count := 0
 
 var _mat_cache := {}
+var _mesh_cache := {}
+var preview := false
+var _orbit := 0.0
 
 
 func _ready() -> void:
@@ -147,6 +150,59 @@ func _apply_gfx() -> void:
 	env.fog_density = 0.4 / maxf(Settings.view, 30.0)
 	if running:
 		_build_grass()
+
+
+func _vmat() -> StandardMaterial3D:
+	if _mat_cache.has("_vc"):
+		return _mat_cache["_vc"]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.95
+	_mat_cache["_vc"] = m
+	return m
+
+
+## Низкополигональный «комок» с шумом и плоскими гранями: камни и кроны.
+func _blob(key: String, radius: float, height: float, seg: int, rings: int, amp: float, freq: float, col_a: Color, col_b: Color, moss := Color(0, 0, 0, 0)) -> ArrayMesh:
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var sp := SphereMesh.new()
+	sp.radius = radius
+	sp.height = height
+	sp.radial_segments = seg
+	sp.rings = rings
+	var arr := sp.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var nz := FastNoiseLite.new()
+	nz.seed = key.hash()
+	nz.frequency = freq
+	var cn := FastNoiseLite.new()
+	cn.seed = key.hash() + 1
+	cn.frequency = 1.3
+	for i in verts.size():
+		var v := verts[i]
+		var k := 1.0 + nz.get_noise_3dv(v) * amp
+		verts[i] = v * k
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for t in range(0, idx.size(), 3):
+		var a := verts[idx[t]]
+		var b := verts[idx[t + 1]]
+		var c := verts[idx[t + 2]]
+		var mid := (a + b + c) / 3.0
+		var n := (b - a).cross(c - a).normalized()
+		var col := col_a.lerp(col_b, cn.get_noise_3dv(mid) * 0.5 + 0.5)
+		if moss.a > 0.0 and mid.y > height * 0.22:
+			col = col.lerp(moss, 0.55)
+		st.set_color(col)
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(c)
+	st.generate_normals()
+	var m := st.commit()
+	_mesh_cache[key] = m
+	return m
 
 
 func _mat(key: String, col: Color) -> StandardMaterial3D:
@@ -305,53 +361,100 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 	b.scale = Vector3.ONE * float(r.scale)
 	var cs := CollisionShape3D.new()
 	var sh := CylinderShape3D.new()
+	var rr := RandomNumberGenerator.new()
+	rr.seed = int(r.id) * 7919 + world_seed
 	if r.type == "tree":
 		sh.radius = 0.35
 		sh.height = 3.0
 		cs.position.y = 1.5
+		b.rotation.y = rr.randf() * TAU
+		var leafy := rr.randf() < 0.4
 		var trunk := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
-		cm.top_radius = 0.18
+		cm.top_radius = 0.14 if leafy else 0.12
 		cm.bottom_radius = 0.3
-		cm.height = 2.2
-		cm.radial_segments = 6
-		cm.rings = 1
+		cm.height = 2.6 if leafy else 3.2
+		cm.radial_segments = 7
+		cm.rings = 2
 		trunk.mesh = cm
-		trunk.position.y = 1.1
-		trunk.material_override = _mat("trunk", Color(0.36, 0.26, 0.18))
+		trunk.position.y = cm.height / 2.0
+		trunk.rotation = Vector3(rr.randf_range(-0.05, 0.05), 0, rr.randf_range(-0.05, 0.05))
+		trunk.material_override = _mat("trunk", Color(0.33, 0.24, 0.17))
 		b.add_child(trunk)
-		b.rotation.y = float(int(r.id) * 37 % 360) * 0.01745
-		for i in 3:
-			var crown := MeshInstance3D.new()
-			var cc := CylinderMesh.new()
-			cc.top_radius = 0.0
-			cc.bottom_radius = 1.6 - i * 0.42
-			cc.height = 2.0 - i * 0.3
-			cc.radial_segments = 8
-			cc.rings = 1
-			crown.mesh = cc
-			crown.position.y = 2.3 + i * 0.95
-			var tint := int(r.id) % 3
-			crown.material_override = _mat("leaf%d_%d" % [i, tint], [Color(0.2, 0.38, 0.22), Color(0.24, 0.42, 0.2), Color(0.18, 0.34, 0.24)][tint].lightened(i * 0.06))
-			b.add_child(crown)
+		# корни
+		for k in 3:
+			var root := MeshInstance3D.new()
+			var rm := CylinderMesh.new()
+			rm.top_radius = 0.06
+			rm.bottom_radius = 0.13
+			rm.height = 0.7
+			rm.radial_segments = 5
+			rm.rings = 1
+			root.mesh = rm
+			var ang := k * TAU / 3.0 + rr.randf()
+			root.position = Vector3(sin(ang) * 0.32, 0.12, cos(ang) * 0.32)
+			root.rotation = Vector3(cos(ang) * 1.1, 0, -sin(ang) * 1.1)
+			root.material_override = _mat("trunk", Color(0.33, 0.24, 0.17))
+			b.add_child(root)
+		if leafy:
+			var greens := [[Color(0.27, 0.45, 0.2), Color(0.38, 0.55, 0.24)], [Color(0.33, 0.47, 0.18), Color(0.45, 0.56, 0.22)]]
+			var g: Array = greens[rr.randi() % 2]
+			var blobs := [Vector3(0, 3.1, 0), Vector3(0.75, 2.6, 0.2), Vector3(-0.7, 2.7, -0.25), Vector3(0.1, 2.5, 0.75), Vector3(-0.1, 2.55, -0.7)]
+			for bi in blobs.size():
+				var leaf := MeshInstance3D.new()
+				leaf.mesh = _blob("leaf%d_%d" % [rr.randi() % 3, greens.find(g)], 1.0, 1.8, 9, 5, 0.25, 1.4, g[0], g[1])
+				leaf.position = blobs[bi]
+				leaf.scale = Vector3.ONE * (1.15 if bi == 0 else rr.randf_range(0.7, 0.9))
+				leaf.rotation.y = rr.randf() * TAU
+				leaf.material_override = _vmat()
+				b.add_child(leaf)
+		else:
+			var tint: int = rr.randi() % 3
+			var base_col: Color = [Color(0.17, 0.33, 0.2), Color(0.2, 0.37, 0.19), Color(0.15, 0.3, 0.22)][tint]
+			var tiers := 4
+			for i in tiers:
+				var crown := MeshInstance3D.new()
+				var cc := CylinderMesh.new()
+				cc.top_radius = 0.05
+				cc.bottom_radius = 1.65 - i * 0.36
+				cc.height = 1.5 - i * 0.12
+				cc.radial_segments = 9
+				cc.rings = 1
+				crown.mesh = cc
+				crown.position = Vector3(rr.randf_range(-0.05, 0.05), 1.7 + i * 0.8, rr.randf_range(-0.05, 0.05))
+				crown.rotation.y = rr.randf() * TAU
+				crown.material_override = _mat("pine%d_%d" % [tint, i], base_col.lightened(i * 0.05))
+				b.add_child(crown)
+			var tip := MeshInstance3D.new()
+			var tc := CylinderMesh.new()
+			tc.top_radius = 0.0
+			tc.bottom_radius = 0.5
+			tc.height = 1.0
+			tc.radial_segments = 7
+			tc.rings = 1
+			tip.mesh = tc
+			tip.position.y = 1.7 + tiers * 0.8
+			tip.material_override = _mat("pine%d_%d" % [tint, tiers], base_col.lightened(tiers * 0.05))
+			b.add_child(tip)
 	else:
 		sh.radius = 0.9
 		sh.height = 1.2
 		cs.position.y = 0.4
 		var rock := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radius = 1.0
-		sp.height = 1.4
-		sp.radial_segments = 9
-		sp.rings = 5
-		rock.mesh = sp
-		rock.position.y = 0.3
-		var rr := RandomNumberGenerator.new()
-		rr.seed = int(r.id) * 31 + world_seed
-		rock.rotation = Vector3(rr.randf_range(-0.2, 0.2), rr.randf() * TAU, rr.randf_range(-0.2, 0.2))
-		rock.scale = Vector3(rr.randf_range(0.8, 1.3), rr.randf_range(0.7, 1.1), rr.randf_range(0.8, 1.2))
-		rock.material_override = _mat("rock", Color(0.5, 0.48, 0.45))
+		rock.mesh = _blob("rock%d" % (int(r.id) % 4), 1.0, 1.7, 10, 7, 0.3, 0.9, Color(0.36, 0.35, 0.33), Color(0.5, 0.48, 0.44), Color(0.3, 0.38, 0.22))
+		rock.material_override = _vmat()
+		rock.position.y = 0.45
+		rock.rotation = Vector3(rr.randf_range(-0.15, 0.15), rr.randf() * TAU, rr.randf_range(-0.15, 0.15))
+		rock.scale = Vector3(rr.randf_range(0.9, 1.2), rr.randf_range(0.85, 1.15), rr.randf_range(0.85, 1.1))
 		b.add_child(rock)
+		# мелкие камни рядом
+		for k in 2:
+			var pebble := MeshInstance3D.new()
+			pebble.mesh = _blob("pebble%d" % k, 0.3, 0.4, 7, 4, 0.3, 2.0, Color(0.38, 0.37, 0.35), Color(0.5, 0.48, 0.45))
+			pebble.material_override = _vmat()
+			var ang := rr.randf() * TAU
+			pebble.position = Vector3(sin(ang) * 1.25, 0.02, cos(ang) * 1.25)
+			b.add_child(pebble)
 	cs.shape = sh
 	b.add_child(cs)
 	terrain_root.add_child(b)
@@ -426,6 +529,7 @@ func random_land() -> Vector3:
 # ---------------------------------------------------------------- старт / выход
 
 func start_server(bots: Array) -> void:
+	preview = false
 	_show_hud()
 	generate(randi())
 	_bot_count = 0
@@ -435,6 +539,7 @@ func start_server(bots: Array) -> void:
 
 
 func start_client() -> void:
+	preview = false
 	_show_hud()
 	hud.feed("Подключено. Загружаю остров…")
 
@@ -451,6 +556,7 @@ func reset() -> void:
 	hud.actor = null
 	_clear_world()
 	hud.visible = false
+	preview = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -739,7 +845,20 @@ func _physics_process(delta: float) -> void:
 				a.hp = minf(a.max_hp, a.hp + 4.0 * delta)
 
 
+func start_preview() -> void:
+	reset()
+	preview = true
+	generate(20251205)
+	viewmodel.visible = false
+	camera.current = true
+
+
 func _process(_delta: float) -> void:
+	if preview and local_actor == null:
+		_orbit += _delta * 0.04
+		cam_pivot.position = Vector3(sin(_orbit) * 58.0, 14.0, cos(_orbit) * 58.0)
+		cam_pivot.rotation = Vector3(-0.2, _orbit + 0.35, 0)
+		return
 	if local_actor and is_instance_valid(local_actor):
 		cam_pivot.position = local_actor.position + Vector3(0, 1.62, 0)
 		cam_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0)
@@ -761,7 +880,7 @@ func _update_viewmodel(delta: float) -> void:
 		_bob += delta * spd * 1.8
 	var bob := Vector3(sin(_bob) * 0.015, -absf(cos(_bob)) * 0.02, 0)
 	# взмах: поворот кисти вниз-вперёд
-	var swing: float = a.arm.rotation.x
+	var swing: float = a.swing_k * 1.7
 	viewmodel.scale = Vector3.ONE * 0.7
 	viewmodel.position = Vector3(0.3, -0.27, -0.62) + bob + Vector3(0, -swing * 0.04, -swing * 0.08)
 	viewmodel.rotation = Vector3(0.15 - swing * 0.9, 0.12, 0.05)

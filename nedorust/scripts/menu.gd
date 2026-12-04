@@ -13,20 +13,36 @@ var ip_edit: LineEdit
 var _gfx_back := "main"
 var _gfx_widgets := {}
 var _in_game := false
+var shade: TextureRect
+const ACCENT := Color(0.91, 0.45, 0.17)
+const VERSION := "0.3"
 
 
 func _ready() -> void:
 	layer = 10
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var th := Theme.new()
-	th.default_font_size = 26
-	root.theme = th
+	root.theme = _make_theme()
 	add_child(root)
 	bg = ColorRect.new()
-	bg.color = Color(0.04, 0.07, 0.05, 0.92)
+	bg.color = Color(0.03, 0.04, 0.05, 0.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bg)
+	# затемнение слева, как в мобильных выживачах: сцена видна справа
+	shade = TextureRect.new()
+	var gt := GradientTexture2D.new()
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.02, 0.03, 0.04, 0.92))
+	gr.set_color(1, Color(0.02, 0.03, 0.04, 0.0))
+	gr.add_point(0.45, Color(0.02, 0.03, 0.04, 0.7))
+	gt.gradient = gr
+	gt.fill_to = Vector2(1, 0)
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
 
 	_build_main()
 	_build_host()
@@ -46,24 +62,84 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- построение
 
+func _sb(col: Color, radius := 6, border := Color(0, 0, 0, 0), bw := 0, left := 0) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = col
+	b.set_corner_radius_all(radius)
+	b.border_color = border
+	b.set_border_width_all(bw)
+	if left > 0:
+		b.border_width_left = left
+	b.content_margin_left = 22
+	b.content_margin_right = 18
+	b.content_margin_top = 8
+	b.content_margin_bottom = 8
+	return b
+
+
+func _make_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font_size = 26
+	var normal := _sb(Color(0.07, 0.08, 0.09, 0.85), 4, Color(1, 1, 1, 0.08), 1, 5)
+	normal.border_color = Color(1, 1, 1, 0.12)
+	var hover := _sb(Color(0.13, 0.14, 0.15, 0.9), 4, ACCENT, 1, 5)
+	var pressed := _sb(ACCENT.darkened(0.25), 4, ACCENT, 1, 5)
+	var disabled := _sb(Color(0.07, 0.08, 0.09, 0.5), 4)
+	for t in ["Button", "OptionButton", "CheckButton"]:
+		th.set_stylebox("normal", t, normal)
+		th.set_stylebox("hover", t, hover)
+		th.set_stylebox("pressed", t, pressed)
+		th.set_stylebox("hover_pressed", t, pressed)
+		th.set_stylebox("disabled", t, disabled)
+		th.set_stylebox("focus", t, StyleBoxEmpty.new())
+		th.set_color("font_color", t, Color(0.93, 0.92, 0.9))
+		th.set_color("font_hover_color", t, Color(1, 1, 1))
+		th.set_color("font_pressed_color", t, Color(1, 1, 1))
+		th.set_color("font_disabled_color", t, Color(1, 1, 1, 0.35))
+	th.set_constant("h_separation", "Button", 12)
+	var le := _sb(Color(0.03, 0.04, 0.05, 0.9), 4, Color(1, 1, 1, 0.18), 1)
+	th.set_stylebox("normal", "LineEdit", le)
+	th.set_stylebox("focus", "LineEdit", _sb(Color(0.03, 0.04, 0.05, 0.95), 4, ACCENT, 2))
+	th.set_stylebox("panel", "PanelContainer", _sb(Color(0.04, 0.05, 0.06, 0.82), 6, Color(1, 1, 1, 0.08), 1))
+	var sl := StyleBoxFlat.new()
+	sl.bg_color = Color(1, 1, 1, 0.15)
+	sl.set_corner_radius_all(3)
+	sl.content_margin_top = 3
+	sl.content_margin_bottom = 3
+	th.set_stylebox("slider", "HSlider", sl)
+	var ga := sl.duplicate()
+	ga.bg_color = ACCENT
+	th.set_stylebox("grabber_area", "HSlider", ga)
+	th.set_stylebox("grabber_area_highlight", "HSlider", ga)
+	th.set_color("font_color", "Label", Color(0.92, 0.91, 0.88))
+	th.set_stylebox("panel", "PopupMenu", _sb(Color(0.06, 0.07, 0.08, 0.98), 4, Color(1, 1, 1, 0.12), 1))
+	return th
+
+
 func _panel(id: String, title: String) -> VBoxContainer:
 	var sc := ScrollContainer.new()
-	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sc.anchor_bottom = 1.0
+	sc.offset_left = 50
+	sc.offset_top = 30
+	sc.offset_right = 730
+	sc.offset_bottom = -30
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(sc)
-	var center := CenterContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.add_child(center)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(card)
 	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(620, 0)
 	v.add_theme_constant_override("separation", 12)
-	center.add_child(v)
+	card.add_child(v)
 	var t := Label.new()
-	t.text = title
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 44 if id == "main" else 34)
+	t.text = title.to_upper()
+	t.add_theme_font_size_override("font_size", 36)
+	t.add_theme_color_override("font_color", ACCENT)
 	v.add_child(t)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.12)
+	line.custom_minimum_size = Vector2(0, 2)
+	v.add_child(line)
 	panels[id] = sc
 	return v
 
@@ -78,32 +154,90 @@ func _btn(parent: Node, text: String, cb: Callable) -> Button:
 
 
 func _build_main() -> void:
-	var v := _panel("main", "НЕДОРАСТ")
+	var page := Control.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(page)
+	panels["main"] = page
+
+	var left := VBoxContainer.new()
+	left.position = Vector2(60, 40)
+	left.custom_minimum_size = Vector2(440, 0)
+	left.add_theme_constant_override("separation", 12)
+	page.add_child(left)
+	var logo := Label.new()
+	logo.text = "НЕДОРАСТ"
+	logo.add_theme_font_size_override("font_size", 76)
+	logo.add_theme_color_override("font_color", Color(0.97, 0.95, 0.9))
+	logo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	logo.add_theme_constant_override("outline_size", 10)
+	left.add_child(logo)
 	var sub := Label.new()
-	sub.text = "выживание по Wi‑Fi с друзьями и ботами"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.modulate = Color(1, 1, 1, 0.6)
-	v.add_child(sub)
+	sub.text = "ВЫЖИВАНИЕ НА ОСТРОВЕ · LAN"
+	sub.add_theme_font_size_override("font_size", 20)
+	sub.add_theme_color_override("font_color", ACCENT)
+	left.add_child(sub)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 26)
+	left.add_child(gap)
+
+	var play := _btn(left, "ИГРАТЬ", func(): _show("host"))
+	play.custom_minimum_size = Vector2(0, 88)
+	play.add_theme_font_size_override("font_size", 36)
+	play.add_theme_stylebox_override("normal", _sb(ACCENT, 4))
+	play.add_theme_stylebox_override("hover", _sb(ACCENT.lightened(0.1), 4))
+	play.add_theme_stylebox_override("pressed", _sb(ACCENT.darkened(0.2), 4))
+	play.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for item in [["СЕТЕВАЯ ИГРА", func():
+			Net.start_listen()
+			_show("join")],
+		["НАСТРОЙКИ", func():
+			_gfx_back = "main"
+			_show("gfx")],
+		["ВЫХОД", func(): get_tree().quit()]]:
+		var b := _btn(left, item[0], item[1])
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+	# профиль справа сверху
+	var prof := PanelContainer.new()
+	prof.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	prof.offset_left = -400
+	prof.offset_right = -30
+	prof.offset_top = 30
+	page.add_child(prof)
+	var pv := VBoxContainer.new()
+	prof.add_child(pv)
+	var pl := Label.new()
+	pl.text = "ПРОФИЛЬ"
+	pl.add_theme_font_size_override("font_size", 18)
+	pl.add_theme_color_override("font_color", ACCENT)
+	pv.add_child(pl)
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "Твой ник"
-	name_edit.custom_minimum_size = Vector2(0, 64)
+	name_edit.custom_minimum_size = Vector2(0, 58)
 	name_edit.max_length = 16
 	name_edit.text_changed.connect(func(t):
 		Settings.player_name = t
 		Settings.save_cfg())
-	v.add_child(name_edit)
-	_btn(v, "Создать игру", func(): _show("host"))
-	_btn(v, "Присоединиться", func():
-		Net.start_listen()
-		_show("join"))
-	_btn(v, "Графика", func():
-		_gfx_back = "main"
-		_show("gfx"))
-	_btn(v, "Выход", func(): get_tree().quit())
+	pv.add_child(name_edit)
+
+	var ver := Label.new()
+	ver.text = "v%s · игра по Wi‑Fi с друзьями и ботами" % VERSION
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	ver.offset_left = 60
+	ver.offset_top = -52
+	ver.add_theme_font_size_override("font_size", 18)
+	ver.modulate = Color(1, 1, 1, 0.5)
+	page.add_child(ver)
 
 
 func _build_host() -> void:
 	var v := _panel("host", "Новая игра")
+	var hl := Label.new()
+	hl.text = "Ты хост: друзья в этой Wi‑Fi увидят игру в «Сетевая игра»."
+	hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	hl.modulate = Color(1, 1, 1, 0.6)
+	v.add_child(hl)
 	var hint := Label.new()
 	hint.text = "Боты — у каждого своя сложность"
 	hint.modulate = Color(1, 1, 1, 0.6)
@@ -116,9 +250,11 @@ func _build_host() -> void:
 			Settings.bots.append({"diff": 3})
 			Settings.save_cfg()
 			_fill_bots())
-	_btn(v, "Старт", func():
+	var st := _btn(v, "СТАРТ", func():
 		Settings.save_cfg()
 		main.start_host(Settings.bots.duplicate(true)))
+	st.add_theme_stylebox_override("normal", _sb(ACCENT, 4))
+	st.add_theme_stylebox_override("hover", _sb(ACCENT.lightened(0.1), 4))
 	_btn(v, "Назад", func(): _show("main"))
 
 
@@ -194,7 +330,7 @@ func _refresh_games() -> void:
 
 
 func _build_gfx() -> void:
-	var v := _panel("gfx", "Графика")
+	var v := _panel("gfx", "Настройки")
 	var row := HBoxContainer.new()
 	var l := Label.new()
 	l.text = "Пресет"
@@ -317,7 +453,8 @@ func _show(id: String) -> void:
 	for k in panels:
 		panels[k].visible = k == id
 	status_lbl.text = ""
-	bg.color = Color(0.04, 0.07, 0.05, 0.6 if _in_game else 0.92)
+	bg.color = Color(0.02, 0.03, 0.04, 0.55 if _in_game else 0.0)
+	shade.visible = true
 	match id:
 		"main":
 			name_edit.text = Settings.player_name

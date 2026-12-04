@@ -17,6 +17,7 @@ func _ready() -> void:
 	menu = MenuScript.new()
 	menu.main = self
 	add_child(menu)
+	world.start_preview()
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_failed)
 	multiplayer.server_disconnected.connect(_on_server_gone)
@@ -74,6 +75,7 @@ func _on_server_gone() -> void:
 func leave() -> void:
 	world.reset()
 	Net.stop()
+	world.start_preview()
 	menu.show_main()
 
 
@@ -126,8 +128,11 @@ func _selfclient() -> void:
 
 
 func _shot() -> void:
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(3.0).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_menu.png")
+	menu._show("host")
+	await get_tree().create_timer(0.5).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_host.png")
 	start_host([{"diff": 2}, {"diff": 4}])
 	for i in 6:
 		await get_tree().create_timer(1.0).timeout
@@ -157,6 +162,34 @@ func _shot() -> void:
 	Input.parse_input_event(tap)
 	await get_tree().create_timer(0.5).timeout
 	print("tool=%s" % world.local_actor.cur_tool())
+	# вид на бота со стороны
+	var bot = null
+	for a in world.actors_root.get_children():
+		if a.is_bot:
+			bot = a
+	if bot:
+		bot.brain = null
+		bot.move_input = Vector2.ZERO
+		await get_tree().create_timer(0.3).timeout
+		world.set_process(false)
+		world.viewmodel.visible = false
+		var bp: Vector3 = bot.position
+		bot.yaw = 0.0
+		bot.body_pivot.rotation.y = 0.0
+		bot.position = bp
+		world.cam_pivot.position = bp + Vector3(0.6, 1.3, 3.0)
+		world.cam_pivot.rotation = Vector3(-0.1, 0.2, 0)
+		bot.set_physics_process(false)
+		await get_tree().create_timer(0.5).timeout
+		# дерево и камень крупно
+		get_viewport().get_texture().get_image().save_png("/tmp/shot_bot.png")
+		for r in world.resources:
+			if r.type == "rock":
+				world.cam_pivot.position = r.pos + Vector3(0, 1.4, 4.0)
+				world.cam_pivot.rotation = Vector3(-0.25, 0, 0)
+				break
+		await get_tree().create_timer(0.4).timeout
+		get_viewport().get_texture().get_image().save_png("/tmp/shot_rock.png")
 	world.local_actor.try_attack()
 	await get_tree().create_timer(0.12).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_axe.png")
