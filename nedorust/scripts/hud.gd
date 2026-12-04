@@ -72,8 +72,13 @@ func _ready() -> void:
 	hp_bar.custom_minimum_size = Vector2(300, 26)
 	hp_bar.show_percentage = false
 	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.85, 0.2, 0.2)
+	fill.bg_color = Color(0.82, 0.25, 0.22)
+	fill.set_corner_radius_all(6)
 	hp_bar.add_theme_stylebox_override("fill", fill)
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0, 0, 0, 0.45)
+	back.set_corner_radius_all(6)
+	hp_bar.add_theme_stylebox_override("background", back)
 	tl.add_child(hp_bar)
 	inv_lbl = _label(tl)
 	info_lbl = Label.new()
@@ -137,7 +142,6 @@ func _outline(l: Label) -> void:
 
 func on_start() -> void:
 	touch = DisplayServer.is_touchscreen_available()
-	actor = null
 	joy_idx = -1
 	look_idx = -1
 	attack_idx = -1

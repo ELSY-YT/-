@@ -24,6 +24,8 @@ func _ready() -> void:
 	# автотест: godot --headless -- --selftest
 	if "--selftest" in OS.get_cmdline_user_args():
 		_selftest()
+	if "--shot" in OS.get_cmdline_user_args():
+		_shot()
 	if "--selfclient" in OS.get_cmdline_user_args():
 		_selfclient()
 
@@ -120,4 +122,31 @@ func _selfclient() -> void:
 		print("CLIENT inv=%s pos=%s" % [world.local_actor.inv, world.local_actor.position.snapped(Vector3.ONE * 0.1)])
 	for a in world.actors_root.get_children():
 		print("  C sees %s hp=%.0f pos=%s" % [a.display_name, a.hp, a.position.snapped(Vector3.ONE * 0.1)])
+	get_tree().quit()
+
+
+func _shot() -> void:
+	await get_tree().create_timer(1.0).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_menu.png")
+	start_host([{"diff": 2}, {"diff": 4}])
+	for i in 6:
+		await get_tree().create_timer(1.0).timeout
+		print("t=%d fps=%d" % [i, Engine.get_frames_per_second()])
+	# симулируем касание джойстика
+	var ev := InputEventScreenTouch.new()
+	ev.index = 0
+	ev.position = Vector2(170, 550)
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var dr := InputEventScreenDrag.new()
+	dr.index = 0
+	dr.position = Vector2(170, 480)
+	dr.relative = Vector2(0, -70)
+	Input.parse_input_event(dr)
+	var p0: Vector3 = world.local_actor.position
+	await get_tree().process_frame
+	print("dbg menu_open=%s hud_vis=%s actor=%s joy=%d mi=%s hp=%s max=%s bar=%s/%s auth=%s alive=%s running=%s" % [menu_open(), world.hud.visible, world.hud.actor, world.hud.joy_idx, world.local_actor.move_input, world.local_actor.hp, world.local_actor.max_hp, world.hud.hp_bar.value, world.hud.hp_bar.max_value, world.local_actor.is_multiplayer_authority(), world.local_actor.alive, world.running])
+	await get_tree().create_timer(2.0).timeout
+	print("moved=%.2f" % world.local_actor.position.distance_to(p0))
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_game.png")
 	get_tree().quit()

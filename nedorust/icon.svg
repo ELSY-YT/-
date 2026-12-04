@@ -1,1 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" rx="20" fill="#1d2a1b"/><polygon points="64,14 30,74 98,74" fill="#3f7d3a"/><polygon points="64,34 38,90 90,90" fill="#4f9a47"/><rect x="58" y="90" width="12" height="20" fill="#6b4a2b"/><circle cx="98" cy="102" r="14" fill="#8a8f96"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a3a"/>
+      <stop offset="0.55" stop-color="#c8643a"/>
+      <stop offset="1" stop-color="#f2b25c"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2d5560"/>
+      <stop offset="1" stop-color="#14262c"/>
+    </linearGradient>
+    <clipPath id="r"><rect width="512" height="512" rx="96"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <circle cx="256" cy="300" r="92" fill="#ffd98a" opacity="0.9"/>
+    <rect y="318" width="512" height="194" fill="url(#sea)"/>
+    <rect x="96" y="334" width="320" height="6" rx="3" fill="#ffd98a" opacity="0.35"/>
+    <path d="M40 360 C120 270 200 250 256 262 C330 250 410 280 472 360 Z" fill="#1d3322"/>
+    <path d="M70 360 C140 300 200 290 256 296 C320 290 390 310 442 360 Z" fill="#26402a"/>
+    <g fill="#14241a">
+      <polygon points="150,300 118,360 182,360"/>
+      <polygon points="150,262 126,312 174,312"/>
+      <polygon points="370,296 342,360 398,360"/>
+      <polygon points="370,262 350,308 390,308"/>
+      <polygon points="214,310 196,352 232,352"/>
+    </g>
+    <g transform="translate(256 186) rotate(-38)">
+      <rect x="-9" y="-120" width="18" height="230" rx="8" fill="#6b4a2b"/>
+      <path d="M-9 -118 L-70 -132 Q-82 -96 -70 -62 L-9 -76 Z" fill="#c9ccd1" stroke="#1b1b1b" stroke-width="6"/>
+    </g>
+    <g transform="translate(256 186) rotate(38)">
+      <rect x="-7" y="-130" width="14" height="240" rx="6" fill="#8a6a3e"/>
+      <path d="M0 -176 L-20 -126 L20 -126 Z" fill="#d8dadf" stroke="#1b1b1b" stroke-width="6"/>
+    </g>
+  </g>
+</svg>

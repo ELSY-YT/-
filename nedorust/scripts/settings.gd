@@ -7,13 +7,13 @@ const PATH := "user://settings.cfg"
 const PRESET_ORDER := ["Минимум", "Низкая", "Средняя", "Высокая"]
 const PRESETS := {
 	"Минимум": {"render_scale": 0.5, "shadows": false, "view": 60.0, "grass": 0, "msaa": 0, "fps": 30},
-	"Низкая": {"render_scale": 0.7, "shadows": false, "view": 90.0, "grass": 300, "msaa": 0, "fps": 30},
+	"Низкая": {"render_scale": 0.8, "shadows": false, "view": 90.0, "grass": 300, "msaa": 0, "fps": 30},
 	"Средняя": {"render_scale": 0.85, "shadows": true, "view": 130.0, "grass": 1200, "msaa": 0, "fps": 60},
 	"Высокая": {"render_scale": 1.0, "shadows": true, "view": 200.0, "grass": 3000, "msaa": 2, "fps": 60},
 }
 
 var preset := "Низкая"
-var render_scale := 0.7
+var render_scale := 0.8
 var shadows := false
 var view := 90.0
 var grass := 300

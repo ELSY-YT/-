@@ -56,7 +56,7 @@ func setup(d: Dictionary, w) -> void:
 	diff = int(d.get("diff", 0))
 	position = d.pos
 	net_pos = position
-	color = Color.from_hsv(float(d.hue), 0.55, 0.9)
+	color = Color.from_hsv(float(d.hue), 0.42, 0.82)
 	_build()
 	set_multiplayer_authority(peer_id, true)
 	get_node("StateSync").set_multiplayer_authority(1)

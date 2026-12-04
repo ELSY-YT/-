@@ -62,8 +62,10 @@ func _ready() -> void:
 	spawner.spawn_function = _spawn_actor
 
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 35, 0)
-	sun.light_energy = 1.1
+	sun.rotation_degrees = Vector3(-42, 35, 0)
+	sun.light_energy = 1.2
+	sun.light_color = Color(1.0, 0.94, 0.84)
+	sun.shadow_blur = 1.5
 	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
 
@@ -71,16 +73,24 @@ func _ready() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.32, 0.55, 0.85)
-	sm.sky_horizon_color = Color(0.72, 0.82, 0.9)
-	sm.ground_horizon_color = Color(0.72, 0.82, 0.9)
-	sm.ground_bottom_color = Color(0.2, 0.3, 0.4)
+	sm.sky_top_color = Color(0.36, 0.52, 0.72)
+	sm.sky_horizon_color = Color(0.74, 0.76, 0.74)
+	sm.ground_horizon_color = Color(0.74, 0.76, 0.74)
+	sm.ground_bottom_color = Color(0.25, 0.3, 0.32)
+	sm.sun_angle_max = 20.0
 	sky.sky_material = sm
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.8
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.64, 0.66)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.05
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.05
+	env.adjustment_contrast = 1.06
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.82, 0.9)
+	env.fog_light_color = Color(0.74, 0.76, 0.74)
+	env.fog_sky_affect = 0.3
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -110,7 +120,7 @@ func _ready() -> void:
 func _apply_gfx() -> void:
 	sun.shadow_enabled = Settings.shadows
 	camera.far = Settings.view + 20.0
-	env.fog_density = 2.2 / maxf(Settings.view, 30.0)
+	env.fog_density = 0.4 / maxf(Settings.view, 30.0)
 	if running:
 		_build_grass()
 
@@ -150,6 +160,19 @@ func _raw_h(x: float, z: float) -> float:
 	return base - smoothstep(0.55, 1.0, d) * 11.0
 
 
+func _ground_color(h: float, v: float) -> Color:
+	var sand := Color(0.76, 0.7, 0.52)
+	var grass := Color(0.33, 0.5, 0.26).lerp(Color(0.42, 0.55, 0.3), v * 0.5 + 0.5)
+	var rock := Color(0.48, 0.48, 0.44)
+	if h < 0.6:
+		return sand
+	if h < 1.4:
+		return sand.lerp(grass, (h - 0.6) / 0.8)
+	if h > 5.5:
+		return grass.lerp(rock, clampf((h - 5.5) / 2.0, 0.0, 1.0))
+	return grass
+
+
 func generate(s: int) -> void:
 	_clear_world()
 	world_seed = s
@@ -166,27 +189,30 @@ func generate(s: int) -> void:
 	terrain_root.name = "Terrain"
 	add_child(terrain_root)
 
-	# меш земли (шаг 2 м — легче для слабых телефонов)
+	# меш земли (шаг 2 м — легче для слабых телефонов), цвет по вершинам, сглаженные нормали
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var step := 2
-	for z in range(0, SIZE, step):
-		for x in range(0, SIZE, step):
-			var pts := [Vector2i(x, z), Vector2i(x + step, z), Vector2i(x, z + step), Vector2i(x + step, z + step)]
-			var v := []
-			for p in pts:
-				var h := heights[p.y * w + p.x]
-				v.append(Vector3(p.x - HALF, h, p.y - HALF))
-			for tri in [[0, 1, 2], [1, 3, 2]]:
-				var avg: float = (v[tri[0]].y + v[tri[1]].y + v[tri[2]].y) / 3.0
-				var col := Color(0.36, 0.6, 0.25)
-				if avg < 0.9:
-					col = Color(0.82, 0.76, 0.5)
-				elif avg > 6.0:
-					col = Color(0.5, 0.52, 0.45)
-				st.set_color(col)
-				for i in tri:
-					st.add_vertex(v[i])
+	var n := SIZE / step + 1
+	var cn := FastNoiseLite.new()
+	cn.seed = s + 3
+	cn.frequency = 0.08
+	for zi in n:
+		for xi in n:
+			var x := xi * step
+			var z := zi * step
+			var h := heights[z * w + x]
+			st.set_color(_ground_color(h, cn.get_noise_2d(x, z)))
+			st.add_vertex(Vector3(x - HALF, h, z - HALF))
+	for zi in n - 1:
+		for xi in n - 1:
+			var i0 := zi * n + xi
+			st.add_index(i0)
+			st.add_index(i0 + 1)
+			st.add_index(i0 + n)
+			st.add_index(i0 + 1)
+			st.add_index(i0 + n + 1)
+			st.add_index(i0 + n)
 	st.generate_normals()
 	var tm := StandardMaterial3D.new()
 	tm.vertex_color_use_as_albedo = true
@@ -211,9 +237,10 @@ func generate(s: int) -> void:
 	pm.size = Vector2(600, 600)
 	water.mesh = pm
 	var wm := StandardMaterial3D.new()
-	wm.albedo_color = Color(0.15, 0.4, 0.6, 0.85)
+	wm.albedo_color = Color(0.16, 0.36, 0.42, 0.88)
 	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wm.roughness = 0.2
+	wm.roughness = 0.35
+	wm.metallic_specular = 0.3
 	water.material_override = wm
 	water.position.y = -0.1
 	terrain_root.add_child(water)
@@ -268,7 +295,7 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 		cm.rings = 1
 		trunk.mesh = cm
 		trunk.position.y = 1.1
-		trunk.material_override = _mat("trunk", Color(0.42, 0.28, 0.16))
+		trunk.material_override = _mat("trunk", Color(0.36, 0.26, 0.18))
 		b.add_child(trunk)
 		for i in 2:
 			var crown := MeshInstance3D.new()
@@ -280,7 +307,8 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 			cc.rings = 1
 			crown.mesh = cc
 			crown.position.y = 2.6 + i * 1.2
-			crown.material_override = _mat("leaf%d" % i, Color(0.17, 0.42 + i * 0.06, 0.2))
+			var tint := int(r.id) % 3
+			crown.material_override = _mat("leaf%d_%d" % [i, tint], [Color(0.2, 0.38, 0.22), Color(0.24, 0.42, 0.2), Color(0.18, 0.34, 0.24)][tint].lightened(i * 0.06))
 			b.add_child(crown)
 	else:
 		sh.radius = 0.9
@@ -295,7 +323,7 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 		rock.mesh = sp
 		rock.position.y = 0.3
 		rock.rotation.y = randf() * TAU
-		rock.material_override = _mat("rock", Color(0.52, 0.53, 0.55))
+		rock.material_override = _mat("rock", Color(0.5, 0.48, 0.45))
 		b.add_child(rock)
 	cs.shape = sh
 	b.add_child(cs)
@@ -317,6 +345,7 @@ func _build_grass() -> void:
 	blade.rings = 1
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
 	mm.mesh = blade
 	mm.instance_count = Settings.grass
 	var rng := RandomNumberGenerator.new()
@@ -332,11 +361,15 @@ func _build_grass() -> void:
 			continue
 		var tf := Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), Vector3(x, h + 0.2, z))
 		mm.set_instance_transform(i, tf)
+		mm.set_instance_color(i, Color(0.3, 0.5, 0.22).lerp(Color(0.45, 0.55, 0.28), rng.randf()))
 		i += 1
 	mm.visible_instance_count = i
 	grass_mmi = MultiMeshInstance3D.new()
 	grass_mmi.multimesh = mm
-	grass_mmi.material_override = _mat("grass", Color(0.3, 0.55, 0.2))
+	var gm := StandardMaterial3D.new()
+	gm.vertex_color_use_as_albedo = true
+	gm.roughness = 1.0
+	grass_mmi.material_override = gm
 	grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terrain_root.add_child(grass_mmi)
 
@@ -364,12 +397,12 @@ func random_land() -> Vector3:
 # ---------------------------------------------------------------- старт / выход
 
 func start_server(bots: Array) -> void:
+	_show_hud()
 	generate(randi())
 	_bot_count = 0
 	spawn_player(1, Settings.player_name)
 	for b in bots:
 		spawn_bot(int(b.get("diff", 3)))
-	_show_hud()
 
 
 func start_client() -> void:
@@ -386,6 +419,7 @@ func reset() -> void:
 	for c in actors_root.get_children():
 		c.queue_free()
 	local_actor = null
+	hud.actor = null
 	_clear_world()
 	hud.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
