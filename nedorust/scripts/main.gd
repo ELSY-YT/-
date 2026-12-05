@@ -130,7 +130,7 @@ func _selfclient() -> void:
 func _shot() -> void:
 	await get_tree().create_timer(3.0).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_menu.png")
-	menu._show("gfx")
+	menu._show("dev")
 	await get_tree().create_timer(0.5).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_host.png")
 	start_host([{"diff": 2}, {"diff": 4}])
@@ -162,6 +162,17 @@ func _shot() -> void:
 	Input.parse_input_event(tap)
 	await get_tree().create_timer(0.5).timeout
 	print("tool=%s" % world.local_actor.cur_tool())
+	world.local_actor.inv["ak"] = 1
+	world.hud.select_slot(6)
+	world.cam_pitch = 0.0
+	for k in 8:
+		world.local_actor.try_attack()
+		await get_tree().create_timer(0.15).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_gun.png")
+	world.hud.toggle_map()
+	await get_tree().create_timer(0.5).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_map.png")
+	world.hud.toggle_map()
 	world.local_actor.inv["wood"] = 14
 	world.local_actor.inv["stone"] = 7
 	world.hud.toggle_inv()

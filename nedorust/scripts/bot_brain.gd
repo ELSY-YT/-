@@ -22,6 +22,15 @@ var side_t := 0.0
 var side_dir := Vector2.ZERO
 var flee_t := 0.0
 var wander := Vector3.ZERO
+var hist: Array = []   # [время, позиция цели]
+## Стрельба по сложности: оружие, разброс (рад), запаздывание прицела (с), дальность, темп.
+const GUN := {
+	1: {},
+	2: {"gun": "revolver", "spread": 0.17, "lag": 0.9, "range": 16.0, "rate": 2.2},
+	3: {"gun": "pm", "spread": 0.055, "lag": 0.35, "range": 28.0, "rate": 1.5},
+	4: {"gun": "ak", "spread": 0.028, "lag": 0.0, "range": 42.0, "rate": 2.4, "lead": true},
+	5: {"gun": "ak", "spread": 0.012, "lag": 0.0, "range": 70.0, "rate": 1.8, "lead": true},
+}
 
 
 func _init(actor, world) -> void:
@@ -55,6 +64,8 @@ func think(dt: float) -> void:
 		flee_t -= dt
 		var away: Vector3 = a.position - target.position
 		_move(a.position + away.normalized() * 10.0, dt)
+		return
+	if target and is_instance_valid(target) and target.alive and _shoot(dt):
 		return
 	if target and is_instance_valid(target) and target.alive:
 		goal = target.position
@@ -135,10 +146,17 @@ func _decide() -> void:
 		if best != null and target == null:
 			react = P.react
 		target = best
+		hist.clear()
 	if target and P.flee and a.hp < a.max_hp * 0.25 and flee_t <= 0.0:
 		flee_t = 3.0
 
+	var g: Dictionary = GUN[clampi(a.diff, 1, 5)]
+	if g.has("gun") and int(a.inv.get(g.gun, 0)) == 0:
+		a.inv[g.gun] = 1
 	# инструмент
+	if target and g.has("gun"):
+		a.tool = g.gun
+		return
 	if target:
 		a.tool = "spear" if int(a.inv.spear) > 0 else ("axe" if int(a.inv.axe) > 0 else "hand")
 		return
@@ -166,3 +184,44 @@ func _tool_for(item: String) -> void:
 		a.tool = "axe" if int(a.inv.axe) > 0 else "hand"
 	else:
 		a.tool = "pick" if int(a.inv.pick) > 0 else "hand"
+
+
+## Бот с оружием держит дистанцию и стреляет. true — ход занят.
+func _shoot(dt: float) -> bool:
+	var g: Dictionary = GUN[clampi(a.diff, 1, 5)]
+	if not g.has("gun") or a.cur_tool() != g.gun:
+		return false
+	var now := Time.get_ticks_msec() / 1000.0
+	hist.append([now, target.position])
+	while hist.size() > 2 and now - float(hist[1][0]) > float(g.lag):
+		hist.pop_front()
+	var dist: float = a.position.distance_to(target.position)
+	if dist > float(g.range):
+		_move(target.position, dt)
+		return true
+	# куда целится: старое положение (медленная реакция) или с упреждением
+	var aim: Vector3 = hist[0][1] if float(g.lag) > 0.0 else target.position
+	if g.get("lead", false) and hist.size() >= 2:
+		var p0: Array = hist[hist.size() - 2]
+		var vdt: float = now - float(p0[0])
+		if vdt > 0.001:
+			aim += (target.position - p0[1]) / vdt * 0.1
+	var flat := Vector3(aim.x - a.position.x, 0, aim.z - a.position.z)
+	a.yaw = atan2(flat.x, flat.z)
+	# держим дистанцию, слегка стрейфим
+	side_t -= dt
+	if side_t <= 0.0:
+		side_t = randf_range(0.8, 2.0)
+		side_dir = Vector2(randf_range(-1, 1), 0)
+	if a.diff >= 3:
+		a.move_input = side_dir * 0.6
+	if cd <= 0.0:
+		cd = float(w.TOOLS[g.gun].cd) * float(g.rate)
+		a.swing += 1
+		a.last_hit = now
+		var origin: Vector3 = a.position + Vector3(0, 1.55, 0)
+		var dir: Vector3 = (aim + Vector3(0, 1.1, 0) - origin).normalized()
+		var sp: float = float(g.spread) * (1.0 + dist / float(g.range))
+		dir = dir.rotated(Vector3.UP, randfn(0.0, sp)).rotated(dir.cross(Vector3.UP).normalized(), randfn(0.0, sp * 0.7))
+		w.shoot(a, origin, dir)
+	return true

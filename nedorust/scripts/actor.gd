@@ -25,7 +25,7 @@ var net_yaw := 0.0
 var tool := "hand"
 var swing := 0
 
-var inv := {"wood": 0, "stone": 0, "axe": 0, "pick": 0, "spear": 0}
+var inv := {"wood": 0, "stone": 0, "axe": 0, "pick": 0, "spear": 0, "revolver": 0, "pm": 0, "ak": 0}
 var last_hit := 0.0
 var last_dmg := 0.0
 var dmg_mult := 1.0
@@ -298,6 +298,10 @@ func try_attack() -> void:
 		return
 	_local_cd = now
 	swing += 1
+	if world.is_gun(cur_tool()):
+		var cam: Camera3D = world.camera
+		world.srv_shoot.rpc_id(1, cam.global_position, -cam.global_basis.z)
+		return
 	var tgt: Dictionary = world.find_target(self, t.range)
 	if tgt.is_empty():
 		return
@@ -389,4 +393,21 @@ static func make_tool(t: String) -> Node3D:
 		"spear":
 			_box(n, Vector3(0.04, 0.04, 1.5), Vector3(0, 0, -0.6), wood)
 			_box(n, Vector3(0.07, 0.07, 0.22), Vector3(0, 0, -1.42), metal, Vector3(0, 0, PI / 4))
+		"revolver":
+			var dark := Color(0.2, 0.2, 0.22)
+			_box(n, Vector3(0.05, 0.14, 0.07), Vector3(0, -0.05, 0.02), wood, Vector3(-0.3, 0, 0))
+			_box(n, Vector3(0.07, 0.08, 0.1), Vector3(0, 0.04, -0.06), metal)
+			_box(n, Vector3(0.035, 0.035, 0.22), Vector3(0, 0.06, -0.2), dark)
+		"pm":
+			var dk := Color(0.14, 0.14, 0.15)
+			_box(n, Vector3(0.045, 0.13, 0.06), Vector3(0, -0.05, 0.02), Color(0.3, 0.22, 0.16), Vector3(-0.2, 0, 0))
+			_box(n, Vector3(0.05, 0.06, 0.2), Vector3(0, 0.04, -0.06), dk)
+		"ak":
+			var dk2 := Color(0.13, 0.13, 0.14)
+			var wd := Color(0.55, 0.3, 0.15)
+			_box(n, Vector3(0.06, 0.09, 0.42), Vector3(0, 0.04, -0.12), dk2)
+			_box(n, Vector3(0.05, 0.08, 0.26), Vector3(0, 0.0, 0.24), wd)
+			_box(n, Vector3(0.055, 0.07, 0.2), Vector3(0, 0.02, -0.38), wd)
+			_box(n, Vector3(0.025, 0.025, 0.3), Vector3(0, 0.07, -0.55), dk2)
+			_box(n, Vector3(0.04, 0.16, 0.06), Vector3(0, -0.1, -0.14), dk2, Vector3(0.35, 0, 0))
 	return n

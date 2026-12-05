@@ -23,6 +23,10 @@ var fps := 60
 var sens := 0.3
 var player_name := ""
 var streamer := true
+var btn_scale := 1.0
+var hud_alpha := 1.0
+var invert_y := false
+var lefty := false
 var bots: Array = [{"diff": 2}, {"diff": 3}]
 
 
@@ -64,7 +68,7 @@ func apply() -> void:
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
-	for k in ["preset", "render_scale", "shadows", "view", "grass", "msaa", "fps", "sens", "player_name", "bots", "streamer"]:
+	for k in ["preset", "render_scale", "shadows", "view", "grass", "msaa", "fps", "sens", "player_name", "bots", "streamer", "btn_scale", "hud_alpha", "invert_y", "lefty"]:
 		c.set_value("s", k, get(k))
 	c.set_value("s", "ver", VER)
 	c.save(PATH)
@@ -74,7 +78,7 @@ func load_cfg() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
 		return
-	for k in ["preset", "render_scale", "shadows", "view", "grass", "msaa", "fps", "sens", "player_name", "bots", "streamer"]:
+	for k in ["preset", "render_scale", "shadows", "view", "grass", "msaa", "fps", "sens", "player_name", "bots", "streamer", "btn_scale", "hud_alpha", "invert_y", "lefty"]:
 		if c.has_section_key("s", k):
 			set(k, c.get_value("s", k))
 	if int(c.get_value("s", "ver", 1)) < VER:

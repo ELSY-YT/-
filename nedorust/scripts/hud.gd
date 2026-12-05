@@ -12,6 +12,8 @@ var feed_lbl: Label
 var dead_lbl: Label
 const InvScript := preload("res://scripts/inventory.gd")
 var inv_screen
+var map_screen
+var map_tex: Texture2D
 var tl: VBoxContainer
 var menu_btn: Button
 var touch := false
@@ -26,12 +28,57 @@ var btns := {}   # name -> {"c": Vector2, "r": float, "t": String}
 var _feed: Array = []
 var _feed_t := 0.0
 var _owned_prev := {}
-const SLOTS := ["hand", "axe", "pick", "spear", "", ""]
-const SLOT_SHORT := {"hand": "Кулаки", "axe": "Топор", "pick": "Кирка", "spear": "Копьё"}
-const SLOT_SIZE := 84.0
+const SLOTS := ["hand", "axe", "pick", "spear", "revolver", "pm", "ak"]
+const SLOT_SHORT := {"hand": "Кулаки", "axe": "Топор", "pick": "Кирка", "spear": "Копьё", "revolver": "Револьв.", "pm": "ПМ", "ak": "АК"}
+const SLOT_SIZE := 80.0
 const SLOT_GAP := 8.0
 var slot_style: StyleBoxFlat
 var slot_sel_style: StyleBoxFlat
+
+
+class MapView extends Control:
+	var hud
+
+	func _gui_input(e: InputEvent) -> void:
+		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
+			hud.toggle_map()
+			accept_event()
+
+	func _process(_d: float) -> void:
+		if visible:
+			queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.03, 0.85))
+		if hud.map_tex == null:
+			return
+		var side := size.y - 80.0
+		var r := Rect2(Vector2((size.x - side) / 2.0, 50), Vector2(side, side))
+		draw_texture_rect(hud.map_tex, r, false)
+		draw_rect(r, Color(1, 1, 1, 0.3), false, 2.0)
+		var f := ThemeDB.fallback_font
+		# сетка как на картах выживачей
+		for i in range(1, 8):
+			var x := r.position.x + r.size.x * i / 8.0
+			var y := r.position.y + r.size.y * i / 8.0
+			draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0, 0, 0, 0.15))
+			draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), Color(0, 0, 0, 0.15))
+		for i in 8:
+			draw_string(f, Vector2(r.position.x + r.size.x * (i + 0.5) / 8.0 - 6, r.position.y - 8), "ABCDEFGH"[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.6))
+			draw_string(f, Vector2(r.position.x - 26, r.position.y + r.size.y * (i + 0.5) / 8.0 + 6), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.6))
+		draw_string(f, Vector2(30, 40), "КАРТА", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 1, 1))
+		draw_string(f, Vector2(30, 70), "нажми, чтобы закрыть", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.5))
+		var a = hud.actor
+		if a == null:
+			return
+		var W: float = hud.world.SIZE
+		var H: float = hud.world.HALF
+		var p := r.position + Vector2((a.position.x + H) / W, (a.position.z + H) / W) * r.size.x
+		var yaw: float = hud.world.cam_yaw
+		var fwd := Vector2(-sin(yaw), -cos(yaw))
+		var rt := Vector2(-fwd.y, fwd.x)
+		draw_colored_polygon(PackedVector2Array([p + fwd * 14, p - fwd * 8 + rt * 8, p - fwd * 8 - rt * 8]), Color(1, 0.55, 0.2))
+		draw_circle(p, 3, Color.WHITE)
 
 
 class Pad extends Control:
@@ -62,7 +109,7 @@ class Pad extends Control:
 					hud.draw_slot_icon(self, it, r.get_center() + Vector2(0, -10), have)
 		if not hud.touch:
 			return
-		var c: Vector2 = hud.joy_center if hud.joy_idx >= 0 else Vector2(170, size.y - 170)
+		var c: Vector2 = hud.joy_center if hud.joy_idx >= 0 else Vector2(size.x - 170 if Settings.lefty else 170, size.y - 170)
 		draw_circle(c, 95.0, Color(0, 0, 0, 0.18))
 		draw_arc(c, 95.0, 0, TAU, 40, Color(1, 1, 1, 0.35), 3.0)
 		draw_circle(c + hud.joy_vec * 70.0, 42.0, Color(1, 1, 1, 0.35))
@@ -157,6 +204,12 @@ func _ready() -> void:
 	inv_screen.hud = self
 	root.add_child(inv_screen)
 	inv_screen.build()
+	map_screen = MapView.new()
+	map_screen.hud = self
+	map_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	map_screen.visible = false
+	map_screen.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(map_screen)
 
 
 func _label(parent: Node) -> Label:
@@ -181,6 +234,8 @@ func on_start() -> void:
 	joy_vec = Vector2.ZERO
 	_feed.clear()
 	inv_screen.visible = false
+	map_screen.visible = false
+	map_tex = null
 	for n in [pad, tl, info_lbl, menu_btn, feed_lbl]:
 		n.visible = true
 	_owned_prev = {}
@@ -191,7 +246,7 @@ func bind(a) -> void:
 	actor = a
 	refresh()
 	if not touch:
-		feed("ПК: WASD, мышь, ЛКМ — удар, Пробел, 1–6 или колесо — слоты, Tab или C — инвентарь, Esc — меню")
+		feed("ПК: WASD, мышь, ЛКМ — удар, Пробел, 1–7 или колесо — слоты, Tab — инвентарь, M — карта, Esc — меню")
 
 
 func slot_rect(i: int) -> Rect2:
@@ -216,6 +271,19 @@ func draw_slot_icon(c: CanvasItem, it: String, p: Vector2, have: bool) -> void:
 			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-10, -8), p + Vector2(4, -14), p + Vector2(2, -2)]), Color(0.7, 0.7, 0.68, a))
 		"hand":
 			c.draw_circle(p, 12, Color(0.93, 0.78, 0.64, a))
+		"revolver", "pm":
+			var g := Color(0.25, 0.25, 0.27, a) if it == "pm" else Color(0.7, 0.71, 0.74, a)
+			c.draw_rect(Rect2(p + Vector2(-16, -10), Vector2(30, 9)), g)
+			c.draw_rect(Rect2(p + Vector2(4, -2), Vector2(9, 16)), Color(0.45, 0.3, 0.2, a))
+			if it == "revolver":
+				c.draw_circle(p + Vector2(0, -5), 6, g)
+		"ak":
+			var dk := Color(0.2, 0.2, 0.22, a)
+			var wd := Color(0.6, 0.33, 0.16, a)
+			c.draw_rect(Rect2(p + Vector2(-22, -8), Vector2(30, 7)), dk)
+			c.draw_rect(Rect2(p + Vector2(8, -8), Vector2(16, 9)), wd)
+			c.draw_rect(Rect2(p + Vector2(-12, -6), Vector2(10, 5)), wd)
+			c.draw_rect(Rect2(p + Vector2(-2, -1), Vector2(6, 14)), dk)
 		"axe":
 			c.draw_line(p + Vector2(-12, 14), p + Vector2(10, -12), wood, 5)
 			c.draw_colored_polygon(PackedVector2Array([p + Vector2(4, -16), p + Vector2(18, -10), p + Vector2(10, 2)]), head)
@@ -250,11 +318,18 @@ func select_slot(i: int) -> void:
 
 func _layout() -> void:
 	var s := root.get_viewport_rect().size
+	var k: float = Settings.btn_scale
+	var gun: bool = actor != null and world.is_gun(actor.cur_tool())
 	btns = {
-		"attack": {"c": Vector2(s.x - 140, s.y - 150), "r": 85.0, "t": "Удар"},
-		"jump": {"c": Vector2(s.x - 300, s.y - 215), "r": 58.0, "t": "Прыжок"},
-		"craft": {"c": Vector2(s.x - 140, s.y - 335), "r": 52.0, "t": "Рюкзак"},
+		"attack": {"c": Vector2(s.x - 140 * k, s.y - 150 * k), "r": 85.0 * k, "t": "Огонь" if gun else "Удар"},
+		"jump": {"c": Vector2(s.x - 300 * k, s.y - 215 * k), "r": 58.0 * k, "t": "Прыжок"},
+		"craft": {"c": Vector2(s.x - 140 * k, s.y - 335 * k), "r": 52.0 * k, "t": "Рюкзак"},
+		"map": {"c": Vector2(s.x - 290 * k, s.y - 360 * k), "r": 46.0 * k, "t": "Карта"},
 	}
+	if Settings.lefty:
+		for n in btns:
+			btns[n].c.x = s.x - btns[n].c.x
+	root.modulate.a = Settings.hud_alpha
 
 
 func feed(text: String) -> void:
@@ -279,6 +354,21 @@ func refresh() -> void:
 	pad.queue_redraw()
 	if inv_screen.visible:
 		inv_screen.fill()
+
+
+func toggle_map() -> void:
+	if map_tex == null:
+		map_tex = world.map_image()
+	map_screen.visible = not map_screen.visible
+	for n in [pad, tl, info_lbl, menu_btn, feed_lbl]:
+		n.visible = not map_screen.visible
+	attack_idx = -1
+	joy_idx = -1
+	look_idx = -1
+	if actor:
+		actor.move_input = Vector2.ZERO
+	if not touch:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if map_screen.visible else Input.MOUSE_MODE_CAPTURED
 
 
 func toggle_inv() -> void:
@@ -311,7 +401,7 @@ func cycle_tool() -> void:
 
 
 func _blocked(pos: Vector2) -> bool:
-	if inv_screen.visible:
+	if inv_screen.visible or map_screen.visible:
 		return true
 	if menu_btn.get_global_rect().grow(10).has_point(pos):
 		return true
@@ -360,10 +450,14 @@ func _touch_down(i: int, pos: Vector2) -> void:
 			"craft":
 				toggle_inv()
 				btn_idx[i] = b
+			"map":
+				toggle_map()
+				btn_idx[i] = b
 		pad.queue_redraw()
 		return
 	var s := root.get_viewport_rect().size
-	if pos.x < s.x * 0.42 and joy_idx < 0:
+	var joy_side: bool = pos.x > s.x * 0.58 if Settings.lefty else pos.x < s.x * 0.42
+	if joy_side and joy_idx < 0:
 		joy_idx = i
 		joy_center = pos
 		joy_vec = Vector2.ZERO
@@ -400,7 +494,8 @@ func _touch_move(i: int, pos: Vector2, rel: Vector2) -> void:
 func _look(rel: Vector2) -> void:
 	var k: float = Settings.sens * 0.012
 	world.cam_yaw -= rel.x * k
-	world.cam_pitch = clampf(world.cam_pitch - rel.y * k, -1.45, 1.45)
+	var iy := -1.0 if Settings.invert_y else 1.0
+	world.cam_pitch = clampf(world.cam_pitch - rel.y * k * iy, -1.45, 1.45)
 
 
 func _pc_input(e: InputEvent) -> void:
@@ -420,7 +515,9 @@ func _pc_input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_Q:
 				cycle_tool()
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
+			KEY_M:
+				toggle_map()
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 				select_slot(e.keycode - KEY_1)
 			KEY_C, KEY_TAB, KEY_I:
 				toggle_inv()
@@ -451,5 +548,4 @@ func _process(delta: float) -> void:
 	if attack_idx >= 0:
 		actor.try_attack()
 	pad.queue_redraw()
-	if not touch:
-		_layout()
+	_layout()

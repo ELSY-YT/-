@@ -5,7 +5,7 @@ extends Control
 const ACCENT := Color(0.91, 0.45, 0.17)
 const COLS := 6
 const ROWS := 4
-const CELL := 92.0
+const CELL := 88.0
 const GAP := 8.0
 const ITEMS := {
 	"wood": {"name": "Дерево", "desc": "Добывается из деревьев. Нужно для крафта."},
@@ -13,6 +13,9 @@ const ITEMS := {
 	"axe": {"name": "Топор", "desc": "Быстро рубит деревья. Слот 2."},
 	"pick": {"name": "Кирка", "desc": "Быстро добывает камень. Слот 3."},
 	"spear": {"name": "Копьё", "desc": "Сильный урон по игрокам и ботам. Слот 4."},
+	"revolver": {"name": "Револьвер", "desc": "Мощный, но медленный. Слот 5."},
+	"pm": {"name": "Пистолет Макарова", "desc": "Быстрый полуавтомат. Слот 6."},
+	"ak": {"name": "Автомат Калашникова", "desc": "Автоматический огонь, держи «Огонь». Слот 7."},
 	"hand": {"name": "Кулаки", "desc": "Всегда с тобой. Слот 1."},
 }
 const EQUIP := ["Голова", "Тело", "Ноги", "Ступни"]
@@ -242,7 +245,7 @@ func fill() -> void:
 	if a == null:
 		return
 	var items := []
-	for k in ["wood", "stone", "axe", "pick", "spear"]:
+	for k in ["wood", "stone", "axe", "pick", "spear", "revolver", "pm", "ak"]:
 		var n := int(a.inv.get(k, 0))
 		if n > 0:
 			items.append([k, n])

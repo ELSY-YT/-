@@ -14,11 +14,14 @@ var _gfx_back := "main"
 var _gfx_widgets := {}
 var _in_game := false
 var shade: TextureRect
+var side: PanelContainer
+var create_btn: Button
+var tab_btns := {}
 var ip_lbl: Label
 var ip_btn: Button
 var _ip_shown := false
 const ACCENT := Color(0.91, 0.45, 0.17)
-const VERSION := "0.1.4"
+const VERSION := "0.1.5"
 
 
 func _ready() -> void:
@@ -122,9 +125,10 @@ func _make_theme() -> Theme:
 func _panel(id: String, title: String) -> VBoxContainer:
 	var sc := ScrollContainer.new()
 	sc.anchor_bottom = 1.0
-	sc.offset_left = 50
+	sc.anchor_right = 1.0
+	sc.offset_left = 300
 	sc.offset_top = 30
-	sc.offset_right = 730
+	sc.offset_right = -40
 	sc.offset_bottom = -30
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(sc)
@@ -157,85 +161,81 @@ func _btn(parent: Node, text: String, cb: Callable) -> Button:
 
 
 func _build_main() -> void:
-	var page := Control.new()
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(page)
-	panels["main"] = page
-
-	var left := VBoxContainer.new()
-	left.position = Vector2(60, 40)
-	left.custom_minimum_size = Vector2(440, 0)
-	left.add_theme_constant_override("separation", 12)
-	page.add_child(left)
+	side = PanelContainer.new()
+	side.anchor_bottom = 1.0
+	side.offset_right = 270
+	side.add_theme_stylebox_override("panel", _sb(Color(0.03, 0.04, 0.05, 0.92), 0))
+	root.add_child(side)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 8)
+	side.add_child(sv)
+	var top := MarginContainer.new()
+	top.add_theme_constant_override("margin_left", 22)
+	top.add_theme_constant_override("margin_top", 22)
+	top.add_theme_constant_override("margin_bottom", 14)
+	sv.add_child(top)
+	var lv := VBoxContainer.new()
+	top.add_child(lv)
 	var logo := Label.new()
 	logo.text = "НЕДОРАСТ"
-	logo.add_theme_font_size_override("font_size", 76)
-	logo.add_theme_color_override("font_color", Color(0.97, 0.95, 0.9))
-	logo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-	logo.add_theme_constant_override("outline_size", 10)
-	left.add_child(logo)
+	logo.add_theme_font_size_override("font_size", 40)
+	lv.add_child(logo)
 	var sub := Label.new()
-	sub.text = "ВЫЖИВАНИЕ НА ОСТРОВЕ · LAN"
-	sub.add_theme_font_size_override("font_size", 20)
+	sub.text = "ВЫЖИВАНИЕ · LAN"
+	sub.add_theme_font_size_override("font_size", 16)
 	sub.add_theme_color_override("font_color", ACCENT)
-	left.add_child(sub)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 26)
-	left.add_child(gap)
-
-	var play := _btn(left, "ИГРАТЬ", func(): _show("host"))
-	play.custom_minimum_size = Vector2(0, 88)
-	play.add_theme_font_size_override("font_size", 36)
-	play.add_theme_stylebox_override("normal", _sb(ACCENT, 4))
-	play.add_theme_stylebox_override("hover", _sb(ACCENT.lightened(0.1), 4))
-	play.add_theme_stylebox_override("pressed", _sb(ACCENT.darkened(0.2), 4))
-	play.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	for item in [["СЕТЕВАЯ ИГРА", func():
-			Net.start_listen()
-			_show("join")],
-		["НАСТРОЙКИ", func():
-			_gfx_back = "main"
-			_show("gfx")],
-		["ВЫХОД", func(): get_tree().quit()]]:
-		var b := _btn(left, item[0], item[1])
+	lv.add_child(sub)
+	for t in [["join", "Серверы"], ["news", "Новости"], ["shop", "Магазин"], ["gfx", "Настройки"], ["dev", "Разработчик"]]:
+		var id: String = t[0]
+		var b := _btn(sv, "   " + t[1], func():
+			_gfx_back = "join"
+			_show(id))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tab_btns[id] = b
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sv.add_child(sp)
+	var q := _btn(sv, "   Выход", func(): get_tree().quit())
+	q.alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	# профиль справа сверху
-	var prof := PanelContainer.new()
-	prof.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	prof.offset_left = -400
-	prof.offset_right = -30
-	prof.offset_top = 30
-	page.add_child(prof)
-	var pv := VBoxContainer.new()
-	prof.add_child(pv)
-	var pl := Label.new()
-	pl.text = "ПРОФИЛЬ"
-	pl.add_theme_font_size_override("font_size", 18)
-	pl.add_theme_color_override("font_color", ACCENT)
-	pv.add_child(pl)
-	name_edit = LineEdit.new()
-	name_edit.placeholder_text = "Твой ник"
-	name_edit.custom_minimum_size = Vector2(0, 58)
-	name_edit.max_length = 16
-	name_edit.text_changed.connect(func(t):
-		Settings.player_name = t
-		Settings.save_cfg())
-	pv.add_child(name_edit)
+	create_btn = _btn(root, "+  СОЗДАТЬ СЕРВЕР", func(): _show("host"))
+	create_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	create_btn.offset_left = -400
+	create_btn.offset_top = -120
+	create_btn.offset_right = -50
+	create_btn.offset_bottom = -40
+	create_btn.add_theme_font_size_override("font_size", 28)
+	create_btn.add_theme_stylebox_override("normal", _sb(ACCENT, 4))
+	create_btn.add_theme_stylebox_override("hover", _sb(ACCENT.lightened(0.1), 4))
+	create_btn.add_theme_stylebox_override("pressed", _sb(ACCENT.darkened(0.2), 4))
 
+	var nv := _panel("news", "Новости")
+	_note(nv, "Здесь будут новости и патчноуты. Пока пусто.")
+	var shv := _panel("shop", "Магазин")
+	_note(shv, "Магазин скинов появится позже. Пока пусто.")
+	var dv := _panel("dev", "Разработчик")
+	var thx := Label.new()
+	thx.text = "Спасибо, что скачал НедоРаст! Игра растёт с каждым патчем."
+	thx.autowrap_mode = TextServer.AUTOWRAP_WORD
+	dv.add_child(thx)
+	_note(dv, "Соцсети разработчика: пока нет, скоро появятся.")
 	var ver := Label.new()
-	ver.text = "v%s · игра по Wi‑Fi с друзьями и ботами" % VERSION
-	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	ver.offset_left = 60
-	ver.offset_top = -52
-	ver.add_theme_font_size_override("font_size", 18)
-	ver.modulate = Color(1, 1, 1, 0.5)
-	page.add_child(ver)
+	ver.text = "версия %s" % VERSION
+	ver.add_theme_font_size_override("font_size", 15)
+	ver.modulate = Color(1, 1, 1, 0.4)
+	dv.add_child(ver)
+
+
+func _note(v: Node, t: String) -> void:
+	var l := Label.new()
+	l.text = t
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	l.modulate = Color(1, 1, 1, 0.6)
+	v.add_child(l)
 
 
 func _build_host() -> void:
-	var v := _panel("host", "Новая игра")
+	var v := _panel("host", "Создать сервер")
 	var hl := Label.new()
 	hl.text = "Ты хост: друзья в этой Wi‑Fi увидят игру в «Сетевая игра»."
 	hl.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -258,7 +258,7 @@ func _build_host() -> void:
 		main.start_host(Settings.bots.duplicate(true)))
 	st.add_theme_stylebox_override("normal", _sb(ACCENT, 4))
 	st.add_theme_stylebox_override("hover", _sb(ACCENT.lightened(0.1), 4))
-	_btn(v, "Назад", func(): _show("main"))
+	_btn(v, "Назад", func(): _show("join"))
 
 
 func _fill_bots() -> void:
@@ -297,12 +297,27 @@ func _fill_bots() -> void:
 
 
 func _build_join() -> void:
-	var v := _panel("join", "Игры в сети")
+	var v := _panel("join", "Серверы")
+	var nr := HBoxContainer.new()
+	var nl := Label.new()
+	nl.text = "Ник"
+	nl.custom_minimum_size = Vector2(90, 0)
+	nr.add_child(nl)
+	name_edit = LineEdit.new()
+	name_edit.placeholder_text = "Твой ник"
+	name_edit.custom_minimum_size = Vector2(0, 58)
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_edit.max_length = 16
+	name_edit.text_changed.connect(func(t):
+		Settings.player_name = t
+		Settings.save_cfg())
+	nr.add_child(name_edit)
+	v.add_child(nr)
 	games_box = VBoxContainer.new()
 	games_box.add_theme_constant_override("separation", 8)
 	v.add_child(games_box)
 	var l := Label.new()
-	l.text = "Или введи IP хоста (он написан у хоста справа сверху):"
+	l.text = "Или введи IP хоста (он в паузе у хоста):"
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	l.modulate = Color(1, 1, 1, 0.6)
 	v.add_child(l)
@@ -311,9 +326,9 @@ func _build_join() -> void:
 	ip_edit.custom_minimum_size = Vector2(0, 64)
 	v.add_child(ip_edit)
 	_btn(v, "Подключиться", func(): main.start_join(ip_edit.text))
-	_btn(v, "Назад", func():
-		Net.stop_listen()
-		_show("main"))
+	var pad := Control.new()
+	pad.custom_minimum_size = Vector2(0, 90)
+	v.add_child(pad)
 
 
 func _refresh_games() -> void:
@@ -357,7 +372,6 @@ func _build_gfx() -> void:
 	_slider(v, "view", "Дальность", 40, 220, 10, "%d м", 1.0)
 	_slider(v, "grass", "Трава", 0, 12000, 500, "%d", 1.0)
 	_slider(v, "fps", "Лимит FPS", 30, 60, 15, "%d", 1.0)
-	_slider(v, "sens", "Чувствительность", 0.1, 1.0, 0.05, "%.2f", 1.0)
 	var sh := CheckButton.new()
 	sh.text = "Тени"
 	sh.custom_minimum_size = Vector2(0, 60)
@@ -385,12 +399,36 @@ func _build_gfx() -> void:
 		Settings.save_cfg())
 	v.add_child(stm)
 	_gfx_widgets["streamer"] = stm
+	var ct := Label.new()
+	ct.text = "УПРАВЛЕНИЕ"
+	ct.add_theme_color_override("font_color", ACCENT)
+	v.add_child(ct)
+	_slider(v, "sens", "Чувствительность", 0.1, 1.0, 0.05, "%.2f", 1.0)
+	_slider(v, "btn_scale", "Размер кнопок", 0.7, 1.4, 0.05, "%d%%", 100.0)
+	_slider(v, "hud_alpha", "Прозрачность HUD", 0.3, 1.0, 0.05, "%d%%", 100.0)
+	var inv := CheckButton.new()
+	inv.text = "Инверсия по вертикали"
+	inv.custom_minimum_size = Vector2(0, 60)
+	inv.toggled.connect(func(on):
+		Settings.invert_y = on
+		Settings.save_cfg())
+	v.add_child(inv)
+	_gfx_widgets["invert_y"] = inv
+	var lh := CheckButton.new()
+	lh.text = "Левша (джойстик справа)"
+	lh.custom_minimum_size = Vector2(0, 60)
+	lh.toggled.connect(func(on):
+		Settings.lefty = on
+		Settings.save_cfg())
+	v.add_child(lh)
+	_gfx_widgets["lefty"] = lh
 	var tip := Label.new()
 	tip.text = "Начни с «Минимум» и поднимай, пока FPS не просядет ниже 30."
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
 	tip.modulate = Color(1, 1, 1, 0.6)
 	v.add_child(tip)
-	_btn(v, "Назад", func(): _show(_gfx_back))
+	var back := _btn(v, "Назад", func(): _show(_gfx_back))
+	_gfx_widgets["back"] = back
 
 
 func _slider(v: Node, key: String, title: String, mn: float, mx: float, step: float, fmt: String, mul: float) -> void:
@@ -418,7 +456,10 @@ func _slider(v: Node, key: String, title: String, mn: float, mx: float, step: fl
 				_custom()
 		elif absf(float(cur) - x) > 0.0001:
 			Settings.set(key, x)
-			_custom())
+			if key in ["sens", "btn_scale", "hud_alpha"]:
+				Settings.save_cfg()
+			else:
+				_custom())
 	v.add_child(row)
 	_gfx_widgets[key] = s
 	_gfx_widgets[key + "_lbl"] = val
@@ -433,7 +474,7 @@ func _custom() -> void:
 
 
 func _sync_gfx() -> void:
-	for key in ["render_scale", "view", "grass", "fps", "sens"]:
+	for key in ["render_scale", "view", "grass", "fps", "sens", "btn_scale", "hud_alpha"]:
 		var s: HSlider = _gfx_widgets[key]
 		s.set_value_no_signal(float(Settings.get(key)))
 		var f: Array = _gfx_widgets[key + "_fmt"]
@@ -441,6 +482,8 @@ func _sync_gfx() -> void:
 	_gfx_widgets["shadows"].set_pressed_no_signal(Settings.shadows)
 	_gfx_widgets["msaa"].set_pressed_no_signal(Settings.msaa > 0)
 	_gfx_widgets["streamer"].set_pressed_no_signal(Settings.streamer)
+	_gfx_widgets["invert_y"].set_pressed_no_signal(Settings.invert_y)
+	_gfx_widgets["lefty"].set_pressed_no_signal(Settings.lefty)
 	var i := Settings.PRESET_ORDER.find(Settings.preset)
 	_gfx_widgets["preset"].selected = i if i >= 0 else Settings.PRESET_ORDER.size()
 
@@ -459,7 +502,7 @@ func _build_pause() -> void:
 		_ip_shown = not _ip_shown
 		_sync_ip())
 	_btn(v, "Продолжить", func(): hide_all())
-	_btn(v, "Графика", func():
+	_btn(v, "Настройки", func():
 		_gfx_back = "pause"
 		_show("gfx"))
 	_btn(v, "Выйти в меню", func(): main.leave())
@@ -474,15 +517,23 @@ func _show(id: String) -> void:
 	status_lbl.text = ""
 	bg.color = Color(0.02, 0.03, 0.04, 0.55 if _in_game else 0.0)
 	shade.visible = true
+	side.visible = not _in_game
+	create_btn.visible = id == "join" and not _in_game
+	for k in tab_btns:
+		var on: bool = k == id
+		tab_btns[k].add_theme_color_override("font_color", ACCENT if on else Color(1, 1, 1, 0.85))
+		tab_btns[k].add_theme_stylebox_override("normal", _sb(Color(1, 1, 1, 0.08), 0, ACCENT, 0, 5) if on else _sb(Color(0, 0, 0, 0), 0))
+	if not _in_game and Net._ls == null:
+		Net.start_listen()
 	match id:
-		"main":
-			name_edit.text = Settings.player_name
 		"host":
 			_fill_bots()
 		"join":
+			name_edit.text = Settings.player_name
 			_refresh_games()
 		"gfx":
 			_sync_gfx()
+			_gfx_widgets["back"].visible = _in_game
 		"pause":
 			_ip_shown = false
 			_sync_ip()
@@ -490,7 +541,7 @@ func _show(id: String) -> void:
 
 func show_main() -> void:
 	_in_game = false
-	_show("main")
+	_show("join")
 
 
 func show_pause() -> void:
@@ -509,7 +560,7 @@ func is_open() -> bool:
 
 func show_error(t: String) -> void:
 	if not root.visible:
-		_show("main")
+		show_main()
 	status_lbl.text = t
 
 

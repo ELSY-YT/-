@@ -5,10 +5,10 @@ const ActorScript := preload("res://scripts/actor.gd")
 const BotBrain := preload("res://scripts/bot_brain.gd")
 const HUDScript := preload("res://scripts/hud.gd")
 
-const SIZE := 160
-const HALF := 80
-const TREES := 110
-const ROCKS := 70
+const SIZE := 320
+const HALF := 160
+const TREES := 280
+const ROCKS := 170
 const RES_HP := {"tree": 20, "rock": 16}
 const RESPAWN_RES := 90.0
 const RESPAWN_ACTOR := 5.0
@@ -18,12 +18,18 @@ const TOOLS := {
 	"axe": {"name": "Топор", "dmg": 16.0, "wood": 4, "stone": 1, "cd": 0.6, "range": 2.6},
 	"pick": {"name": "Кирка", "dmg": 14.0, "wood": 1, "stone": 4, "cd": 0.6, "range": 2.6},
 	"spear": {"name": "Копьё", "dmg": 30.0, "wood": 1, "stone": 1, "cd": 0.8, "range": 3.2},
+	"revolver": {"name": "Револьвер", "dmg": 38.0, "wood": 1, "stone": 1, "cd": 0.75, "range": 2.3, "gun": 50.0},
+	"pm": {"name": "ПМ", "dmg": 22.0, "wood": 1, "stone": 1, "cd": 0.28, "range": 2.3, "gun": 45.0},
+	"ak": {"name": "АК", "dmg": 17.0, "wood": 1, "stone": 1, "cd": 0.11, "range": 2.3, "gun": 80.0, "auto": true},
 }
-const TOOL_ORDER := ["hand", "axe", "pick", "spear"]
+const TOOL_ORDER := ["hand", "axe", "pick", "spear", "revolver", "pm", "ak"]
 const RECIPES := {
 	"axe": {"wood": 10, "stone": 5},
 	"pick": {"wood": 10, "stone": 10},
 	"spear": {"wood": 25},
+	"revolver": {"wood": 30, "stone": 25},
+	"pm": {"wood": 40, "stone": 40},
+	"ak": {"wood": 80, "stone": 70},
 }
 const WATER_SHADER := preload("res://scripts/water.gdshader")
 const DIFF_NAMES := ["", "Новичок", "Лёгкий", "Средний", "Сложный", "Кошмар"]
@@ -314,7 +320,7 @@ func generate(s: int) -> void:
 
 	var water := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(600, 600)
+	pm.size = Vector2(1100, 1100)
 	water.mesh = pm
 	pm.subdivide_width = 60
 	pm.subdivide_depth = 60
@@ -856,7 +862,7 @@ func start_preview() -> void:
 func _process(_delta: float) -> void:
 	if preview and local_actor == null:
 		_orbit += _delta * 0.04
-		cam_pivot.position = Vector3(sin(_orbit) * 58.0, 14.0, cos(_orbit) * 58.0)
+		cam_pivot.position = Vector3(sin(_orbit) * 110.0, 22.0, cos(_orbit) * 110.0)
 		cam_pivot.rotation = Vector3(-0.2, _orbit + 0.35, 0)
 		return
 	if local_actor and is_instance_valid(local_actor):
@@ -884,3 +890,106 @@ func _update_viewmodel(delta: float) -> void:
 	viewmodel.scale = Vector3.ONE * 0.7
 	viewmodel.position = Vector3(0.3, -0.27, -0.62) + bob + Vector3(0, -swing * 0.04, -swing * 0.08)
 	viewmodel.rotation = Vector3(0.15 - swing * 0.9, 0.12, 0.05)
+
+
+# ---------------------------------------------------------------- оружие
+
+func is_gun(t: String) -> bool:
+	return TOOLS.has(t) and TOOLS[t].has("gun")
+
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_shoot(origin: Vector3, dir: Vector3) -> void:
+	if not multiplayer.is_server():
+		return
+	var a = actors_root.get_node_or_null("P%d" % _sender())
+	if a == null or not a.alive or not is_gun(a.cur_tool()):
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - a.last_hit < float(TOOLS[a.cur_tool()].cd) * 0.75:
+		return
+	a.last_hit = now
+	if origin.distance_to(a.position) > 4.0:
+		origin = a.position + Vector3(0, 1.6, 0)
+	shoot(a, origin, dir)
+
+
+## Выстрел (только сервер): луч против игроков и рельефа.
+func shoot(a, origin: Vector3, dir: Vector3) -> void:
+	var t: Dictionary = TOOLS[a.cur_tool()]
+	dir = dir.normalized()
+	var rng: float = t.gun
+	# рельеф
+	var stop := rng
+	var d := 1.0
+	while d < rng:
+		var p := origin + dir * d
+		if p.y < height_at(p.x, p.z):
+			stop = d
+			break
+		d += 1.0
+	var best = null
+	var best_t := stop
+	var head := false
+	for o in actors_root.get_children():
+		if o == a or not o.alive:
+			continue
+		var c: Vector3 = o.position + Vector3(0, 0.95, 0)
+		var tt := (c - origin).dot(dir)
+		if tt <= 0.0 or tt >= best_t:
+			continue
+		var q := origin + dir * tt
+		var flat := Vector2(q.x - c.x, q.z - c.z).length()
+		var dy: float = q.y - o.position.y
+		if flat < 0.42 and dy > -0.05 and dy < 1.9:
+			best = o
+			best_t = tt
+			head = dy > 1.5
+	var end := origin + dir * best_t
+	cl_tracer.rpc(origin, end)
+	if best:
+		damage(best, float(t.dmg) * (1.6 if head else 1.0), a)
+
+
+@rpc("authority", "call_local", "unreliable")
+func cl_tracer(from: Vector3, to: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	var len := from.distance_to(to)
+	if len < 0.5:
+		return
+	bm.size = Vector3(0.025, 0.025, len)
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1, 0.85, 0.45)
+	mi.material_override = m
+	add_child(mi)
+	mi.global_position = (from + to) / 2.0
+	mi.look_at(to, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.RIGHT)
+	get_tree().create_timer(0.06).timeout.connect(mi.queue_free)
+
+
+## Картинка острова для карты.
+func map_image() -> ImageTexture:
+	var n := 192
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	for y in n:
+		for x in n:
+			var wx := (x + 0.5) / n * SIZE - HALF
+			var wz := (y + 0.5) / n * SIZE - HALF
+			var h := height_at(wx, wz)
+			var c: Color
+			if h < -0.1:
+				c = Color(0.16, 0.36, 0.48).lerp(Color(0.08, 0.2, 0.3), clampf(-h / 8.0, 0, 1))
+			elif h < 0.8:
+				c = Color(0.76, 0.7, 0.52)
+			else:
+				c = Color(0.32, 0.47, 0.25).lerp(Color(0.5, 0.5, 0.42), clampf((h - 4.0) / 5.0, 0, 1))
+			img.set_pixel(x, y, c)
+	for r in resources:
+		var px := int((r.pos.x + HALF) / SIZE * n)
+		var py := int((r.pos.z + HALF) / SIZE * n)
+		if px >= 0 and py >= 0 and px < n and py < n:
+			img.set_pixel(px, py, Color(0.16, 0.3, 0.14) if r.type == "tree" else Color(0.6, 0.6, 0.6))
+	return ImageTexture.create_from_image(img)
