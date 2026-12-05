@@ -14,8 +14,11 @@ var _gfx_back := "main"
 var _gfx_widgets := {}
 var _in_game := false
 var shade: TextureRect
+var ip_lbl: Label
+var ip_btn: Button
+var _ip_shown := false
 const ACCENT := Color(0.91, 0.45, 0.17)
-const VERSION := "0.1.3"
+const VERSION := "0.1.4"
 
 
 func _ready() -> void:
@@ -326,7 +329,8 @@ func _refresh_games() -> void:
 	for ip in Net.games:
 		var g: Dictionary = Net.games[ip]
 		var addr: String = ip
-		_btn(games_box, "%s — игроков: %d  (%s)" % [g.n, g.p, ip], func(): main.start_join(addr))
+		var shown: String = "IP скрыт" if Settings.streamer else ip
+		_btn(games_box, "%s — игроков: %d  (%s)" % [g.n, g.p, shown], func(): main.start_join(addr))
 
 
 func _build_gfx() -> void:
@@ -373,6 +377,14 @@ func _build_gfx() -> void:
 			_custom())
 	v.add_child(aa)
 	_gfx_widgets["msaa"] = aa
+	var stm := CheckButton.new()
+	stm.text = "Режим стримера (скрывать IP)"
+	stm.custom_minimum_size = Vector2(0, 60)
+	stm.toggled.connect(func(on):
+		Settings.streamer = on
+		Settings.save_cfg())
+	v.add_child(stm)
+	_gfx_widgets["streamer"] = stm
 	var tip := Label.new()
 	tip.text = "Начни с «Минимум» и поднимай, пока FPS не просядет ниже 30."
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -428,6 +440,7 @@ func _sync_gfx() -> void:
 		_gfx_widgets[key + "_lbl"].text = f[0] % (float(Settings.get(key)) * f[1])
 	_gfx_widgets["shadows"].set_pressed_no_signal(Settings.shadows)
 	_gfx_widgets["msaa"].set_pressed_no_signal(Settings.msaa > 0)
+	_gfx_widgets["streamer"].set_pressed_no_signal(Settings.streamer)
 	var i := Settings.PRESET_ORDER.find(Settings.preset)
 	_gfx_widgets["preset"].selected = i if i >= 0 else Settings.PRESET_ORDER.size()
 
@@ -439,6 +452,12 @@ func _build_pause() -> void:
 	l.modulate = Color(1, 1, 1, 0.6)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
+	ip_lbl = Label.new()
+	ip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(ip_lbl)
+	ip_btn = _btn(v, "Показать IP для друзей", func():
+		_ip_shown = not _ip_shown
+		_sync_ip())
 	_btn(v, "Продолжить", func(): hide_all())
 	_btn(v, "Графика", func():
 		_gfx_back = "pause"
@@ -464,6 +483,9 @@ func _show(id: String) -> void:
 			_refresh_games()
 		"gfx":
 			_sync_gfx()
+		"pause":
+			_ip_shown = false
+			_sync_ip()
 
 
 func show_main() -> void:
@@ -493,3 +515,19 @@ func show_error(t: String) -> void:
 
 func show_status(t: String) -> void:
 	status_lbl.text = t
+
+
+func _sync_ip() -> void:
+	var host: bool = multiplayer.multiplayer_peer != null and multiplayer.is_server()
+	ip_lbl.visible = host
+	ip_btn.visible = host and Settings.streamer
+	if not host:
+		return
+	var ips: Array = Net.local_ips()
+	var real: String = ips[0] if ips.size() > 0 else "нет сети"
+	if Settings.streamer and not _ip_shown:
+		ip_lbl.text = "IP для друзей: ●●●.●●●.●.●●"
+		ip_btn.text = "Показать IP для друзей"
+	else:
+		ip_lbl.text = "IP для друзей: " + real
+		ip_btn.text = "Скрыть IP"

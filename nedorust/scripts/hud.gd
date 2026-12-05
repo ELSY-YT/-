@@ -10,8 +10,9 @@ var inv_lbl: Label
 var info_lbl: Label
 var feed_lbl: Label
 var dead_lbl: Label
-var craft_panel: PanelContainer
-var craft_box: VBoxContainer
+const InvScript := preload("res://scripts/inventory.gd")
+var inv_screen
+var tl: VBoxContainer
 var menu_btn: Button
 var touch := false
 
@@ -91,7 +92,7 @@ func _ready() -> void:
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(pad)
 
-	var tl := VBoxContainer.new()
+	tl = VBoxContainer.new()
 	tl.position = Vector2(20, 16)
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(tl)
@@ -143,12 +144,6 @@ func _ready() -> void:
 	dead_lbl.visible = false
 	root.add_child(dead_lbl)
 
-	craft_panel = PanelContainer.new()
-	craft_panel.set_anchors_preset(Control.PRESET_CENTER)
-	craft_panel.position = Vector2(-260, -200)
-	craft_panel.custom_minimum_size = Vector2(520, 0)
-	craft_panel.visible = false
-	root.add_child(craft_panel)
 	slot_style = StyleBoxFlat.new()
 	slot_style.bg_color = Color(0.05, 0.07, 0.08, 0.5)
 	slot_style.set_corner_radius_all(10)
@@ -158,9 +153,10 @@ func _ready() -> void:
 	slot_sel_style.bg_color = Color(0.15, 0.18, 0.2, 0.65)
 	slot_sel_style.set_border_width_all(4)
 	slot_sel_style.border_color = Color(1, 0.85, 0.5, 0.95)
-	craft_box = VBoxContainer.new()
-	craft_box.add_theme_constant_override("separation", 10)
-	craft_panel.add_child(craft_box)
+	inv_screen = InvScript.new()
+	inv_screen.hud = self
+	root.add_child(inv_screen)
+	inv_screen.build()
 
 
 func _label(parent: Node) -> Label:
@@ -184,7 +180,9 @@ func on_start() -> void:
 	btn_idx.clear()
 	joy_vec = Vector2.ZERO
 	_feed.clear()
-	craft_panel.visible = false
+	inv_screen.visible = false
+	for n in [pad, tl, info_lbl, menu_btn, feed_lbl]:
+		n.visible = true
 	_owned_prev = {}
 	_layout()
 
@@ -193,7 +191,7 @@ func bind(a) -> void:
 	actor = a
 	refresh()
 	if not touch:
-		feed("ПК: WASD, мышь, ЛКМ — удар, Пробел, 1–6 или колесо — слоты, C — крафт, Esc — меню")
+		feed("ПК: WASD, мышь, ЛКМ — удар, Пробел, 1–6 или колесо — слоты, Tab или C — инвентарь, Esc — меню")
 
 
 func slot_rect(i: int) -> Rect2:
@@ -208,6 +206,14 @@ func draw_slot_icon(c: CanvasItem, it: String, p: Vector2, have: bool) -> void:
 	var wood := Color(0.62, 0.45, 0.28, a)
 	var head := Color(0.78, 0.79, 0.82, a)
 	match it:
+		"wood":
+			for k in 3:
+				var o := Vector2(-12 + k * 6, 8 - k * 9)
+				c.draw_line(p + o + Vector2(-8, 4), p + o + Vector2(14, -4), Color(0.5, 0.35, 0.2, a), 8)
+				c.draw_circle(p + o + Vector2(14, -4), 4.5, Color(0.8, 0.65, 0.42, a))
+		"stone":
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-16, 10), p + Vector2(-10, -8), p + Vector2(4, -14), p + Vector2(16, -4), p + Vector2(14, 12)]), Color(0.55, 0.55, 0.53, a))
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-10, -8), p + Vector2(4, -14), p + Vector2(2, -2)]), Color(0.7, 0.7, 0.68, a))
 		"hand":
 			c.draw_circle(p, 12, Color(0.93, 0.78, 0.64, a))
 		"axe":
@@ -247,7 +253,7 @@ func _layout() -> void:
 	btns = {
 		"attack": {"c": Vector2(s.x - 140, s.y - 150), "r": 85.0, "t": "Удар"},
 		"jump": {"c": Vector2(s.x - 300, s.y - 215), "r": 58.0, "t": "Прыжок"},
-		"craft": {"c": Vector2(s.x - 140, s.y - 335), "r": 52.0, "t": "Крафт"},
+		"craft": {"c": Vector2(s.x - 140, s.y - 335), "r": 52.0, "t": "Рюкзак"},
 	}
 
 
@@ -271,42 +277,24 @@ func refresh() -> void:
 		_owned_prev[t] = int(actor.inv.get(t, 0)) > 0
 	inv_lbl.text = "Дерево %d   Камень %d" % [int(actor.inv.get("wood", 0)), int(actor.inv.get("stone", 0))]
 	pad.queue_redraw()
-	if craft_panel.visible:
-		_fill_craft()
+	if inv_screen.visible:
+		inv_screen.fill()
 
 
-func toggle_craft() -> void:
-	craft_panel.visible = not craft_panel.visible
-	if craft_panel.visible:
-		_fill_craft()
-
-
-func _fill_craft() -> void:
-	for c in craft_box.get_children():
-		c.queue_free()
-	var title := Label.new()
-	title.text = "Крафт"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	craft_box.add_child(title)
-	var names := {"wood": "дерева", "stone": "камня"}
-	for item in world.RECIPES:
-		var rec: Dictionary = world.RECIPES[item]
-		var parts := []
-		for k in rec:
-			parts.append("%d %s" % [rec[k], names[k]])
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(0, 64)
-		var owned := int(actor.inv.get(item, 0)) > 0
-		b.text = "%s — %s%s" % [world.TOOLS[item].name, ", ".join(parts), "  (есть)" if owned else ""]
-		b.disabled = owned or not world.can_craft(actor, item)
-		var it: String = item
-		b.pressed.connect(func(): world.srv_craft.rpc_id(1, it))
-		craft_box.add_child(b)
-	var close := Button.new()
-	close.text = "Закрыть"
-	close.custom_minimum_size = Vector2(0, 64)
-	close.pressed.connect(func(): craft_panel.visible = false)
-	craft_box.add_child(close)
+func toggle_inv() -> void:
+	inv_screen.visible = not inv_screen.visible
+	for n in [pad, tl, info_lbl, menu_btn, feed_lbl]:
+		n.visible = not inv_screen.visible
+	if inv_screen.visible:
+		attack_idx = -1
+		joy_idx = -1
+		look_idx = -1
+		joy_vec = Vector2.ZERO
+		if actor:
+			actor.move_input = Vector2.ZERO
+		inv_screen.fill()
+	if not touch:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if inv_screen.visible else Input.MOUSE_MODE_CAPTURED
 
 
 func cycle_tool() -> void:
@@ -323,7 +311,7 @@ func cycle_tool() -> void:
 
 
 func _blocked(pos: Vector2) -> bool:
-	if craft_panel.visible and craft_panel.get_global_rect().has_point(pos):
+	if inv_screen.visible:
 		return true
 	if menu_btn.get_global_rect().grow(10).has_point(pos):
 		return true
@@ -370,7 +358,7 @@ func _touch_down(i: int, pos: Vector2) -> void:
 				actor.jump_req = true
 				btn_idx[i] = b
 			"craft":
-				toggle_craft()
+				toggle_inv()
 				btn_idx[i] = b
 		pad.queue_redraw()
 		return
@@ -434,9 +422,8 @@ func _pc_input(e: InputEvent) -> void:
 				cycle_tool()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 				select_slot(e.keycode - KEY_1)
-			KEY_C:
-				toggle_craft()
-				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if craft_panel.visible else Input.MOUSE_MODE_CAPTURED
+			KEY_C, KEY_TAB, KEY_I:
+				toggle_inv()
 			KEY_ESCAPE:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				world.main.open_pause()
@@ -451,7 +438,7 @@ func _process(delta: float) -> void:
 			_feed.clear()
 			feed_lbl.text = ""
 	var ip := ""
-	if multiplayer.multiplayer_peer and multiplayer.is_server():
+	if multiplayer.multiplayer_peer and multiplayer.is_server() and not Settings.streamer:
 		var ips: Array = Net.local_ips()
 		if ips.size() > 0:
 			ip = "\nIP: " + ips[0]

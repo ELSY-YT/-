@@ -130,7 +130,7 @@ func _selfclient() -> void:
 func _shot() -> void:
 	await get_tree().create_timer(3.0).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_menu.png")
-	menu._show("host")
+	menu._show("gfx")
 	await get_tree().create_timer(0.5).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_host.png")
 	start_host([{"diff": 2}, {"diff": 4}])
@@ -162,6 +162,14 @@ func _shot() -> void:
 	Input.parse_input_event(tap)
 	await get_tree().create_timer(0.5).timeout
 	print("tool=%s" % world.local_actor.cur_tool())
+	world.local_actor.inv["wood"] = 14
+	world.local_actor.inv["stone"] = 7
+	world.hud.toggle_inv()
+	world.hud.inv_screen.sel_item = "axe"
+	world.hud.inv_screen.fill()
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_inv.png")
+	world.hud.toggle_inv()
 	# вид на бота со стороны
 	var bot = null
 	for a in world.actors_root.get_children():
