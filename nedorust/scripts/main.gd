@@ -28,6 +28,8 @@ func _ready() -> void:
 		_shot()
 	if "--selfclient" in OS.get_cmdline_user_args():
 		_selfclient()
+	if "--gathertest" in OS.get_cmdline_user_args():
+		_gathertest()
 
 
 func start_host(bots: Array) -> void:
@@ -210,4 +212,34 @@ func _shot() -> void:
 	world.local_actor.try_attack()
 	await get_tree().create_timer(0.12).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_axe.png")
+	get_tree().quit()
+
+
+func _gathertest() -> void:
+	start_host([])
+	await get_tree().create_timer(2.0).timeout
+	var a = world.local_actor
+	var worst := 0.0
+	var hits := 0
+	for r in world.resources.slice(0, 60):
+		a.position = r.pos + Vector3(1.2, 0.5, 0)
+		a.yaw = atan2(r.pos.x - a.position.x, r.pos.z - a.position.z)
+		for k in 25:
+			var t0 := Time.get_ticks_usec()
+			var tgt: Dictionary = world.find_target(a, 2.5)
+			if not tgt.is_empty():
+				a.last_hit = 0.0
+				world.do_action(a, tgt.kind, tgt.id)
+				hits += 1
+			await get_tree().process_frame
+			worst = maxf(worst, (Time.get_ticks_usec() - t0) / 1000.0)
+	var dead := 0
+	for r in world.resources:
+		if not r.alive:
+			dead += 1
+	for k in world._res_mesh:
+		var m: ArrayMesh = world._res_mesh[k]
+		print("MESH %s tris=%d aabb=%s" % [k, m.surface_get_array_len(0) / 3, m.get_aabb().size.snapped(Vector3.ONE * 0.1)])
+	print("MMI count=%d terrain_children=%d" % [world._res_groups.size(), world.terrain_root.get_child_count()])
+	print("GATHER hits=%d dead=%d worst_ms=%.1f inv=%s" % [hits, dead, worst, a.inv])
 	get_tree().quit()

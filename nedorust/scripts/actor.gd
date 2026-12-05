@@ -104,13 +104,19 @@ func _build() -> void:
 	_part(body_pivot, Vector3(0.44, 0.07, 0.26), Vector3(0, 0.9, 0), dark)
 	_part(body_pivot, Vector3(0.34, 0.42, 0.14), Vector3(0, 1.22, -0.2), bag)
 	_part(body_pivot, Vector3(0.12, 0.1, 0.12), Vector3(0, 1.53, 0), skin)
+	for sx in [-1.0, 1.0]:
+		_part(body_pivot, Vector3(0.17, 0.15, 0.2), Vector3(0.25 * sx, 1.44, 0), shirt)
+		_part(body_pivot, Vector3(0.04, 0.08, 0.06), Vector3(0.19 * sx, 1.74, 0), skin)
+	# лямки рюкзака
+	for sx in [-1.0, 1.0]:
+		_part(body_pivot, Vector3(0.05, 0.36, 0.04), Vector3(0.13 * sx, 1.28, 0.14), bag)
 	# голова
 	var head := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = 0.19
 	sm.height = 0.42
-	sm.radial_segments = 14
-	sm.rings = 8
+	sm.radial_segments = 20
+	sm.rings = 12
 	head.mesh = sm
 	head.position.y = 1.74
 	head.material_override = skin
@@ -119,8 +125,8 @@ func _build() -> void:
 	var hm := SphereMesh.new()
 	hm.radius = 0.205
 	hm.height = 0.3
-	hm.radial_segments = 14
-	hm.rings = 6
+	hm.radial_segments = 20
+	hm.rings = 8
 	hm.is_hemisphere = true
 	hair_mi.mesh = hm
 	hair_mi.position = Vector3(0, 1.79, -0.015)
@@ -136,11 +142,13 @@ func _build() -> void:
 	body_pivot.add_child(arm_l)
 	_part(arm_l, Vector3(0.13, 0.32, 0.14), Vector3(0, -0.14, 0), shirt)
 	_part(arm_l, Vector3(0.11, 0.3, 0.12), Vector3(0, -0.43, 0), skin)
+	_part(arm_l, Vector3(0.1, 0.1, 0.11), Vector3(0, -0.6, 0.01), skin)
 	arm = Node3D.new()
 	arm.position = Vector3(0.31, 1.45, 0)
 	body_pivot.add_child(arm)
 	_part(arm, Vector3(0.13, 0.32, 0.14), Vector3(0, -0.14, 0), shirt)
 	_part(arm, Vector3(0.11, 0.3, 0.12), Vector3(0, -0.43, 0), skin)
+	_part(arm, Vector3(0.1, 0.1, 0.11), Vector3(0, -0.6, 0.01), skin)
 	tool_mesh = MeshInstance3D.new()
 	tool_mesh.position = Vector3(0, -0.56, 0.02)
 	tool_mesh.rotation.y = PI
@@ -187,11 +195,38 @@ func _m(c: Color) -> StandardMaterial3D:
 	return m
 
 
+static var _mesh_cache := {}
+static var _mat_cache := {}
+
+
+## Скруглённая деталь: капсула (вытянутые части) или эллипсоид (плоские), меши общие.
+static func _round_mesh(size: Vector3) -> Array:
+	var r := maxf(size.x, size.z) / 2.0
+	if size.y >= r * 2.2:
+		var key := "c%.2f_%.2f" % [r, size.y]
+		if not _mesh_cache.has(key):
+			var cm := CapsuleMesh.new()
+			cm.radius = r
+			cm.height = size.y
+			cm.radial_segments = 14
+			cm.rings = 4
+			_mesh_cache[key] = cm
+		return [_mesh_cache[key], Vector3(size.x / (2.0 * r), 1.0, size.z / (2.0 * r))]
+	if not _mesh_cache.has("s"):
+		var sm := SphereMesh.new()
+		sm.radius = 0.5
+		sm.height = 1.0
+		sm.radial_segments = 14
+		sm.rings = 7
+		_mesh_cache["s"] = sm
+	return [_mesh_cache["s"], size * 1.08]
+
+
 func _part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
+	var rm := _round_mesh(size)
+	mi.mesh = rm[0]
+	mi.scale = rm[1]
 	mi.position = pos
 	mi.material_override = mat
 	parent.add_child(mi)
@@ -363,17 +398,47 @@ func _set_tool_mesh(t: String) -> void:
 		tool_mesh.add_child(make_tool(t))
 
 
-static func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> void:
+static func _tm(col: Color, metal := false) -> StandardMaterial3D:
+	var k := col.to_html() + ("m" if metal else "")
+	if not _mat_cache.has(k):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = 0.4 if metal else 0.8
+		m.metallic = 0.6 if metal else 0.0
+		_mat_cache[k] = m
+	return _mat_cache[k]
+
+
+static func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, metal := false) -> void:
+	var key := "b%s" % size
+	if not _mesh_cache.has(key):
+		var bm := BoxMesh.new()
+		bm.size = size
+		_mesh_cache[key] = bm
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
+	mi.mesh = _mesh_cache[key]
 	mi.position = pos
 	mi.rotation = rot
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = 0.8
-	mi.material_override = m
+	mi.material_override = _tm(col, metal)
+	parent.add_child(mi)
+
+
+## Цилиндр вдоль -Z (стволы, рукояти, барабан).
+static func _cyl(parent: Node3D, r_top: float, r_bot: float, length: float, pos: Vector3, col: Color, seg := 12, metal := false, rot := Vector3(PI / 2, 0, 0)) -> void:
+	var key := "y%.3f_%.3f_%.3f_%d" % [r_top, r_bot, length, seg]
+	if not _mesh_cache.has(key):
+		var cm := CylinderMesh.new()
+		cm.top_radius = r_top
+		cm.bottom_radius = r_bot
+		cm.height = length
+		cm.radial_segments = seg
+		cm.rings = 1
+		_mesh_cache[key] = cm
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh_cache[key]
+	mi.position = pos
+	mi.rotation = rot
+	mi.material_override = _tm(col, metal)
 	parent.add_child(mi)
 
 
@@ -381,33 +446,55 @@ static func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot :=
 static func make_tool(t: String) -> Node3D:
 	var n := Node3D.new()
 	var wood := Color(0.5, 0.36, 0.22)
+	var wood_d := Color(0.38, 0.26, 0.16)
 	var metal := Color(0.7, 0.71, 0.74)
 	var stone := Color(0.55, 0.53, 0.5)
+	var cord := Color(0.62, 0.55, 0.4)
 	match t:
 		"axe":
-			_box(n, Vector3(0.05, 0.05, 0.62), Vector3(0, 0, -0.28), wood)
-			_box(n, Vector3(0.04, 0.2, 0.14), Vector3(0, 0.09, -0.55), stone)
+			_cyl(n, 0.022, 0.028, 0.64, Vector3(0, 0, -0.28), wood, 10)
+			_cyl(n, 0.034, 0.034, 0.08, Vector3(0, 0, -0.5), cord, 10)
+			_box(n, Vector3(0.045, 0.12, 0.13), Vector3(0, 0.07, -0.55), stone.darkened(0.1))
+			_box(n, Vector3(0.025, 0.2, 0.09), Vector3(0, 0.12, -0.6), stone, Vector3(0.25, 0, 0))
+			_box(n, Vector3(0.012, 0.2, 0.03), Vector3(0, 0.13, -0.655), stone.lightened(0.25), Vector3(0.25, 0, 0))
 		"pick":
-			_box(n, Vector3(0.05, 0.05, 0.62), Vector3(0, 0, -0.28), wood)
-			_box(n, Vector3(0.05, 0.46, 0.06), Vector3(0, 0, -0.57), stone)
+			_cyl(n, 0.022, 0.028, 0.64, Vector3(0, 0, -0.28), wood, 10)
+			_cyl(n, 0.034, 0.034, 0.09, Vector3(0, 0, -0.56), cord, 10)
+			_cyl(n, 0.012, 0.035, 0.26, Vector3(0, 0.12, -0.57), stone, 8, false, Vector3(-0.2, 0, 0))
+			_cyl(n, 0.035, 0.012, 0.26, Vector3(0, -0.12, -0.57), stone, 8, false, Vector3(0.2, 0, 0))
 		"spear":
-			_box(n, Vector3(0.04, 0.04, 1.5), Vector3(0, 0, -0.6), wood)
-			_box(n, Vector3(0.07, 0.07, 0.22), Vector3(0, 0, -1.42), metal, Vector3(0, 0, PI / 4))
+			_cyl(n, 0.02, 0.024, 1.5, Vector3(0, 0, -0.6), wood, 10)
+			_cyl(n, 0.03, 0.03, 0.12, Vector3(0, 0, -1.3), cord, 10)
+			_cyl(n, 0.0, 0.045, 0.26, Vector3(0, 0, -1.47), metal, 6, true, Vector3(-PI / 2, 0, 0))
 		"revolver":
 			var dark := Color(0.2, 0.2, 0.22)
-			_box(n, Vector3(0.05, 0.14, 0.07), Vector3(0, -0.05, 0.02), wood, Vector3(-0.3, 0, 0))
-			_box(n, Vector3(0.07, 0.08, 0.1), Vector3(0, 0.04, -0.06), metal)
-			_box(n, Vector3(0.035, 0.035, 0.22), Vector3(0, 0.06, -0.2), dark)
+			_box(n, Vector3(0.045, 0.13, 0.065), Vector3(0, -0.06, 0.03), wood_d, Vector3(-0.35, 0, 0))
+			_box(n, Vector3(0.05, 0.06, 0.1), Vector3(0, 0.03, -0.03), dark, Vector3.ZERO, true)
+			_cyl(n, 0.034, 0.034, 0.07, Vector3(0, 0.035, -0.09), metal, 12, true)
+			_cyl(n, 0.014, 0.014, 0.22, Vector3(0, 0.06, -0.23), dark, 10, true)
+			_cyl(n, 0.01, 0.01, 0.2, Vector3(0, 0.04, -0.22), dark, 8, true)
+			_box(n, Vector3(0.008, 0.018, 0.01), Vector3(0, 0.08, -0.33), dark)
+			_cyl(n, 0.022, 0.022, 0.012, Vector3(0, -0.015, -0.04), dark, 12, true, Vector3(0, 0, PI / 2))
 		"pm":
 			var dk := Color(0.14, 0.14, 0.15)
-			_box(n, Vector3(0.045, 0.13, 0.06), Vector3(0, -0.05, 0.02), Color(0.3, 0.22, 0.16), Vector3(-0.2, 0, 0))
-			_box(n, Vector3(0.05, 0.06, 0.2), Vector3(0, 0.04, -0.06), dk)
+			_box(n, Vector3(0.04, 0.12, 0.06), Vector3(0, -0.06, 0.03), Color(0.3, 0.22, 0.16), Vector3(-0.2, 0, 0))
+			_box(n, Vector3(0.046, 0.05, 0.19), Vector3(0, 0.035, -0.06), dk, Vector3.ZERO, true)
+			_box(n, Vector3(0.042, 0.02, 0.17), Vector3(0, 0.005, -0.06), dk.lightened(0.1), Vector3.ZERO, true)
+			_cyl(n, 0.009, 0.009, 0.02, Vector3(0, 0.03, -0.16), Color(0.05, 0.05, 0.05), 8)
+			_cyl(n, 0.022, 0.022, 0.008, Vector3(0, -0.02, -0.03), dk, 12, true, Vector3(0, 0, PI / 2))
 		"ak":
 			var dk2 := Color(0.13, 0.13, 0.14)
 			var wd := Color(0.55, 0.3, 0.15)
-			_box(n, Vector3(0.06, 0.09, 0.42), Vector3(0, 0.04, -0.12), dk2)
-			_box(n, Vector3(0.05, 0.08, 0.26), Vector3(0, 0.0, 0.24), wd)
-			_box(n, Vector3(0.055, 0.07, 0.2), Vector3(0, 0.02, -0.38), wd)
-			_box(n, Vector3(0.025, 0.025, 0.3), Vector3(0, 0.07, -0.55), dk2)
-			_box(n, Vector3(0.04, 0.16, 0.06), Vector3(0, -0.1, -0.14), dk2, Vector3(0.35, 0, 0))
+			_box(n, Vector3(0.055, 0.08, 0.36), Vector3(0, 0.04, -0.1), dk2, Vector3.ZERO, true)
+			_box(n, Vector3(0.05, 0.03, 0.3), Vector3(0, 0.09, -0.08), dk2.lightened(0.08), Vector3.ZERO, true)
+			_box(n, Vector3(0.045, 0.075, 0.28), Vector3(0, 0.0, 0.25), wd, Vector3(0.12, 0, 0))
+			_box(n, Vector3(0.05, 0.11, 0.05), Vector3(0, -0.03, 0.38), wd.darkened(0.1), Vector3(0.12, 0, 0))
+			_box(n, Vector3(0.06, 0.065, 0.2), Vector3(0, 0.035, -0.38), wd)
+			_cyl(n, 0.018, 0.018, 0.17, Vector3(0, 0.09, -0.4), dk2, 10, true)
+			_cyl(n, 0.012, 0.012, 0.34, Vector3(0, 0.045, -0.55), dk2, 10, true)
+			_cyl(n, 0.017, 0.017, 0.05, Vector3(0, 0.045, -0.72), dk2, 10, true)
+			_box(n, Vector3(0.01, 0.04, 0.015), Vector3(0, 0.08, -0.68), dk2)
+			_box(n, Vector3(0.035, 0.09, 0.055), Vector3(0, -0.06, -0.17), dk2, Vector3(0.25, 0, 0), true)
+			_box(n, Vector3(0.035, 0.09, 0.055), Vector3(0, -0.14, -0.2), dk2, Vector3(0.45, 0, 0), true)
+			_box(n, Vector3(0.035, 0.11, 0.045), Vector3(0, -0.06, 0.03), wd.darkened(0.15), Vector3(-0.35, 0, 0))
 	return n

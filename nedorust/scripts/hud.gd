@@ -14,6 +14,9 @@ const InvScript := preload("res://scripts/inventory.gd")
 var inv_screen
 var map_screen
 var map_tex: Texture2D
+var markers: Array = []      # метки игрока на карте (мировые x, z)
+var _map_opened_at := 0
+const MARK_COLS := [Color(1, 0.3, 0.25), Color(0.3, 0.8, 1), Color(1, 0.85, 0.2), Color(0.5, 1, 0.4), Color(0.9, 0.5, 1)]
 var tl: VBoxContainer
 var menu_btn: Button
 var touch := false
@@ -38,25 +41,64 @@ var slot_sel_style: StyleBoxFlat
 
 class MapView extends Control:
 	var hud
+	var _last_tap := 0
+
+	func map_rect() -> Rect2:
+		var side := minf(size.y - 80.0, size.x - 120.0)
+		return Rect2(Vector2((size.x - side) / 2.0, 50), Vector2(side, side))
+
+	func close_rect() -> Rect2:
+		return Rect2(Vector2(size.x - 200, 16), Vector2(184, 60))
 
 	func _gui_input(e: InputEvent) -> void:
-		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
+		var pos := Vector2.ZERO
+		if e is InputEventScreenTouch and e.pressed:
+			pos = e.position
+		elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			pos = e.position
+		else:
+			return
+		accept_event()
+		var now := Time.get_ticks_msec()
+		# одно касание приходит и как touch, и как эмулированная мышь; плюс то же касание, что открыло карту
+		if now - hud._map_opened_at < 400 or now - _last_tap < 200:
+			return
+		_last_tap = now
+		var r := map_rect()
+		if close_rect().has_point(pos) or not r.grow(40).has_point(pos):
 			hud.toggle_map()
-			accept_event()
+			return
+		if not r.has_point(pos):
+			return
+		var W: float = hud.world.SIZE
+		var H: float = hud.world.HALF
+		for i in hud.markers.size():
+			var mp: Vector2 = r.position + (hud.markers[i] + Vector2(H, H)) / W * r.size.x
+			if mp.distance_to(pos) < 26.0:
+				hud.markers.remove_at(i)
+				queue_redraw()
+				return
+		if hud.markers.size() >= 5:
+			hud.markers.pop_front()
+		hud.markers.append((pos - r.position) / r.size.x * W - Vector2(H, H))
+		queue_redraw()
 
 	func _process(_d: float) -> void:
 		if visible:
 			queue_redraw()
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.03, 0.85))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.03, 0.88))
+		var f := ThemeDB.fallback_font
+		var cr := close_rect()
+		draw_rect(cr, Color(1, 1, 1, 0.12))
+		draw_rect(cr, Color(1, 1, 1, 0.4), false, 2.0)
+		draw_string(f, cr.position + Vector2(22, 40), "Закрыть ✕", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
 		if hud.map_tex == null:
 			return
-		var side := size.y - 80.0
-		var r := Rect2(Vector2((size.x - side) / 2.0, 50), Vector2(side, side))
+		var r := map_rect()
 		draw_texture_rect(hud.map_tex, r, false)
 		draw_rect(r, Color(1, 1, 1, 0.3), false, 2.0)
-		var f := ThemeDB.fallback_font
 		# сетка как на картах выживачей
 		for i in range(1, 8):
 			var x := r.position.x + r.size.x * i / 8.0
@@ -67,7 +109,15 @@ class MapView extends Control:
 			draw_string(f, Vector2(r.position.x + r.size.x * (i + 0.5) / 8.0 - 6, r.position.y - 8), "ABCDEFGH"[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.6))
 			draw_string(f, Vector2(r.position.x - 26, r.position.y + r.size.y * (i + 0.5) / 8.0 + 6), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.6))
 		draw_string(f, Vector2(30, 40), "КАРТА", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 1, 1))
-		draw_string(f, Vector2(30, 70), "нажми, чтобы закрыть", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.5))
+		draw_string(f, Vector2(30, 70), "нажми на карту — метка, на метку — убрать", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.55))
+		var Wm: float = hud.world.SIZE
+		var Hm: float = hud.world.HALF
+		for i in hud.markers.size():
+			var mp: Vector2 = r.position + (hud.markers[i] + Vector2(Hm, Hm)) / Wm * r.size.x
+			var col: Color = hud.MARK_COLS[i % hud.MARK_COLS.size()]
+			draw_colored_polygon(PackedVector2Array([mp, mp + Vector2(-9, -18), mp + Vector2(9, -18)]), col)
+			draw_circle(mp + Vector2(0, -20), 9, col)
+			draw_circle(mp + Vector2(0, -20), 3.5, Color(0, 0, 0, 0.6))
 		var a = hud.actor
 		if a == null:
 			return
@@ -92,6 +142,19 @@ class Pad extends Control:
 		var mid := size / 2.0
 		draw_circle(mid, 3.5, Color(1, 1, 1, 0.85))
 		draw_arc(mid, 5.0, 0, TAU, 16, Color(0, 0, 0, 0.5), 1.5)
+		# метки с карты: ромб и расстояние
+		var cam: Camera3D = hud.world.camera
+		if hud.actor != null and cam != null:
+			for i in hud.markers.size():
+				var m: Vector2 = hud.markers[i]
+				var wp := Vector3(m.x, hud.world.height_at(m.x, m.y) + 2.0, m.y)
+				if cam.is_position_behind(wp):
+					continue
+				var sp := cam.unproject_position(wp)
+				var col: Color = hud.MARK_COLS[i % hud.MARK_COLS.size()]
+				draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -10), sp + Vector2(8, 0), sp + Vector2(0, 10), sp + Vector2(-8, 0)]), col)
+				var dist := int(Vector2(hud.actor.position.x - m.x, hud.actor.position.z - m.y).length())
+				draw_string(f, sp + Vector2(-14, 28), "%d м" % dist, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.9))
 		# хотбар
 		if hud.actor != null:
 			var cur: String = hud.actor.cur_tool()
@@ -236,6 +299,7 @@ func on_start() -> void:
 	inv_screen.visible = false
 	map_screen.visible = false
 	map_tex = null
+	markers.clear()
 	for n in [pad, tl, info_lbl, menu_btn, feed_lbl]:
 		n.visible = true
 	_owned_prev = {}
@@ -360,6 +424,8 @@ func toggle_map() -> void:
 	if map_tex == null:
 		map_tex = world.map_image()
 	map_screen.visible = not map_screen.visible
+	if map_screen.visible:
+		_map_opened_at = Time.get_ticks_msec()
 	for n in [pad, tl, info_lbl, menu_btn, feed_lbl]:
 		n.visible = not map_screen.visible
 	attack_idx = -1
@@ -454,6 +520,7 @@ func _touch_down(i: int, pos: Vector2) -> void:
 				toggle_map()
 				btn_idx[i] = b
 		pad.queue_redraw()
+		get_viewport().set_input_as_handled()
 		return
 	var s := root.get_viewport_rect().size
 	var joy_side: bool = pos.x > s.x * 0.58 if Settings.lefty else pos.x < s.x * 0.42

@@ -278,50 +278,55 @@ func generate(s: int) -> void:
 	terrain_root.name = "Terrain"
 	add_child(terrain_root)
 
-	# меш земли (шаг 2 м — легче для слабых телефонов), цвет по вершинам, сглаженные нормали
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var step := 1 if Settings.view >= 200.0 else 2
-	var n := SIZE / step + 1
+	# меш земли кусками 80×80 м: невидимые куски отсекаются камерой
+	var step := 1 if Settings.view >= 100.0 else 2
 	var cn := FastNoiseLite.new()
 	cn.seed = s + 3
 	cn.frequency = 0.08
-	for zi in n:
-		for xi in n:
-			var x := xi * step
-			var z := zi * step
-			var h := heights[z * w + x]
-			var hx := heights[z * w + mini(x + step, SIZE)] - heights[z * w + maxi(x - step, 0)]
-			var hz := heights[mini(z + step, SIZE) * w + x] - heights[maxi(z - step, 0) * w + x]
-			var slope := Vector2(hx, hz).length() / (2.0 * step)
-			var c := _ground_color(h, cn.get_noise_2d(x, z))
-			# склоны — камень и земля, пятна сухой травы, мокрый песок у воды
-			c = c.lerp(Color(0.42, 0.4, 0.36), smoothstep(0.45, 0.9, slope))
-			var patch := cn.get_noise_2d(x * 0.35 + 100.0, z * 0.35)
-			if h > 1.4:
-				c = c.lerp(Color(0.5, 0.5, 0.3), smoothstep(0.25, 0.6, patch) * 0.5)
-				c = c.lerp(Color(0.36, 0.3, 0.22), smoothstep(0.35, 0.7, -patch) * 0.35)
-			elif h < 0.25:
-				c = c.darkened(0.18)
-			st.set_color(c)
-			st.add_vertex(Vector3(x - HALF, h, z - HALF))
-	for zi in n - 1:
-		for xi in n - 1:
-			var i0 := zi * n + xi
-			st.add_index(i0)
-			st.add_index(i0 + 1)
-			st.add_index(i0 + n)
-			st.add_index(i0 + 1)
-			st.add_index(i0 + n + 1)
-			st.add_index(i0 + n)
-	st.generate_normals()
 	var tm := StandardMaterial3D.new()
 	tm.vertex_color_use_as_albedo = true
 	tm.roughness = 1.0
-	var terrain := MeshInstance3D.new()
-	terrain.mesh = st.commit()
-	terrain.material_override = tm
-	terrain_root.add_child(terrain)
+	var cells := int(CHUNK) / step
+	for cz in int(SIZE / CHUNK):
+		for cx in int(SIZE / CHUNK):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var n := cells + 1
+			for zi in n:
+				for xi in n:
+					var x := cx * int(CHUNK) + xi * step
+					var z := cz * int(CHUNK) + zi * step
+					var h := heights[z * w + x]
+					var hx := heights[z * w + mini(x + step, SIZE)] - heights[z * w + maxi(x - step, 0)]
+					var hz := heights[mini(z + step, SIZE) * w + x] - heights[maxi(z - step, 0) * w + x]
+					var slope := Vector2(hx, hz).length() / (2.0 * step)
+					var c := _ground_color(h, cn.get_noise_2d(x, z))
+					# склоны — камень и земля, пятна сухой травы, мокрый песок у воды
+					c = c.lerp(Color(0.42, 0.4, 0.36), smoothstep(0.45, 0.9, slope))
+					var patch := cn.get_noise_2d(x * 0.35 + 100.0, z * 0.35)
+					var fine := cn.get_noise_2d(x * 3.0, z * 3.0) * 0.04
+					if h > 1.4:
+						c = c.lerp(Color(0.5, 0.5, 0.3), smoothstep(0.25, 0.6, patch) * 0.5)
+						c = c.lerp(Color(0.36, 0.3, 0.22), smoothstep(0.35, 0.7, -patch) * 0.35)
+					elif h < 0.25:
+						c = c.darkened(0.18)
+					c = c.lightened(fine) if fine > 0.0 else c.darkened(-fine)
+					st.set_color(c)
+					st.set_normal(Vector3(-hx / (2.0 * step), 1.0, -hz / (2.0 * step)).normalized())
+					st.add_vertex(Vector3(x - HALF, h, z - HALF))
+			for zi in n - 1:
+				for xi in n - 1:
+					var i0 := zi * n + xi
+					st.add_index(i0)
+					st.add_index(i0 + 1)
+					st.add_index(i0 + n)
+					st.add_index(i0 + 1)
+					st.add_index(i0 + n + 1)
+					st.add_index(i0 + n)
+			var terrain := MeshInstance3D.new()
+			terrain.mesh = st.commit()
+			terrain.material_override = tm
+			terrain_root.add_child(terrain)
 
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -350,6 +355,7 @@ func generate(s: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = s
 	resources.clear()
+	_res_groups.clear()
 	var placed: Array = []
 	var tries := 0
 	while resources.size() < TREES + ROCKS and tries < 20000:
@@ -375,136 +381,9 @@ func generate(s: int) -> void:
 			"pos": Vector3(x, h, z), "hp": RES_HP[t], "alive": true, "node": null, "scale": sc}
 		r.node = _make_res_node(r)
 		resources.append(r)
+	_build_res_mm()
 	running = true
 	_build_grass()
-
-
-func _make_res_node(r: Dictionary) -> StaticBody3D:
-	var b := StaticBody3D.new()
-	b.position = r.pos
-	b.scale = Vector3.ONE * float(r.scale)
-	var cs := CollisionShape3D.new()
-	var sh := CylinderShape3D.new()
-	var rr := RandomNumberGenerator.new()
-	rr.seed = int(r.id) * 7919 + world_seed
-	if r.type == "tree":
-		sh.radius = 0.35
-		sh.height = 3.0
-		cs.position.y = 1.5
-		b.rotation.y = rr.randf() * TAU
-		var leafy := rr.randf() < 0.4
-		var trunk := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.14 if leafy else 0.12
-		cm.bottom_radius = 0.3
-		cm.height = 2.6 if leafy else 3.2
-		cm.radial_segments = 7
-		cm.rings = 2
-		trunk.mesh = cm
-		trunk.position.y = cm.height / 2.0
-		trunk.rotation = Vector3(rr.randf_range(-0.05, 0.05), 0, rr.randf_range(-0.05, 0.05))
-		trunk.material_override = _mat("trunk", Color(0.33, 0.24, 0.17))
-		b.add_child(trunk)
-		# корни
-		for k in 3:
-			var root := MeshInstance3D.new()
-			var rm := CylinderMesh.new()
-			rm.top_radius = 0.06
-			rm.bottom_radius = 0.13
-			rm.height = 0.7
-			rm.radial_segments = 5
-			rm.rings = 1
-			root.mesh = rm
-			var ang := k * TAU / 3.0 + rr.randf()
-			root.position = Vector3(sin(ang) * 0.32, 0.12, cos(ang) * 0.32)
-			root.rotation = Vector3(cos(ang) * 1.1, 0, -sin(ang) * 1.1)
-			root.material_override = _mat("trunk", Color(0.33, 0.24, 0.17))
-			b.add_child(root)
-		if leafy:
-			var greens := [[Color(0.27, 0.45, 0.2), Color(0.38, 0.55, 0.24)], [Color(0.33, 0.47, 0.18), Color(0.45, 0.56, 0.22)]]
-			var g: Array = greens[rr.randi() % 2]
-			var blobs := [Vector3(0, 3.1, 0), Vector3(0.75, 2.6, 0.2), Vector3(-0.7, 2.7, -0.25), Vector3(0.1, 2.5, 0.75), Vector3(-0.1, 2.55, -0.7)]
-			for bi in blobs.size():
-				var leaf := MeshInstance3D.new()
-				leaf.mesh = _blob("leaf%d_%d" % [rr.randi() % 3, greens.find(g)], 1.0, 1.8, 9, 5, 0.25, 1.4, g[0], g[1])
-				leaf.position = blobs[bi]
-				leaf.scale = Vector3.ONE * (1.15 if bi == 0 else rr.randf_range(0.7, 0.9))
-				leaf.rotation.y = rr.randf() * TAU
-				leaf.material_override = _vmat()
-				b.add_child(leaf)
-		else:
-			var tint: int = rr.randi() % 3
-			var base_col: Color = [Color(0.17, 0.33, 0.2), Color(0.2, 0.37, 0.19), Color(0.15, 0.3, 0.22)][tint]
-			var tiers := 4
-			for i in tiers:
-				var crown := MeshInstance3D.new()
-				var cc := CylinderMesh.new()
-				cc.top_radius = 0.05
-				cc.bottom_radius = 1.65 - i * 0.36
-				cc.height = 1.5 - i * 0.12
-				cc.radial_segments = 9
-				cc.rings = 1
-				crown.mesh = cc
-				crown.position = Vector3(rr.randf_range(-0.05, 0.05), 1.7 + i * 0.8, rr.randf_range(-0.05, 0.05))
-				crown.rotation.y = rr.randf() * TAU
-				crown.material_override = _mat("pine%d_%d" % [tint, i], base_col.lightened(i * 0.05))
-				b.add_child(crown)
-			var tip := MeshInstance3D.new()
-			var tc := CylinderMesh.new()
-			tc.top_radius = 0.0
-			tc.bottom_radius = 0.5
-			tc.height = 1.0
-			tc.radial_segments = 7
-			tc.rings = 1
-			tip.mesh = tc
-			tip.position.y = 1.7 + tiers * 0.8
-			tip.material_override = _mat("pine%d_%d" % [tint, tiers], base_col.lightened(tiers * 0.05))
-			b.add_child(tip)
-	else:
-		sh.radius = 0.9
-		sh.height = 1.2
-		cs.position.y = 0.4
-		var rock := MeshInstance3D.new()
-		var vi := int(r.id) % 6
-		var warm := Color(0.42, 0.38, 0.33) if vi % 2 == 0 else Color(0.35, 0.36, 0.37)
-		rock.mesh = _blob("rock%d" % vi, 1.0, 1.5 + vi * 0.08, 12, 8, 0.26 + vi * 0.03, 0.8 + vi * 0.15, warm.darkened(0.15), warm.lightened(0.18), Color(0.3, 0.38, 0.22))
-		rock.material_override = _vmat()
-		rock.position.y = 0.45
-		rock.rotation = Vector3(rr.randf_range(-0.15, 0.15), rr.randf() * TAU, rr.randf_range(-0.15, 0.15))
-		rock.scale = Vector3(rr.randf_range(0.9, 1.2), rr.randf_range(0.85, 1.15), rr.randf_range(0.85, 1.1))
-		b.add_child(rock)
-		# кластер: рядом ещё 1–2 валуна поменьше
-		if rr.randf() < 0.45:
-			for k in rr.randi_range(1, 2):
-				var sub := MeshInstance3D.new()
-				sub.mesh = _blob("rock%d" % ((vi + k + 1) % 6), 1.0, 1.4, 9, 6, 0.3, 1.1, Color(0.36, 0.35, 0.33), Color(0.52, 0.5, 0.46), Color(0.3, 0.38, 0.22))
-				sub.material_override = _vmat()
-				var a2 := rr.randf() * TAU
-				sub.position = Vector3(sin(a2) * 1.05, 0.15, cos(a2) * 1.05)
-				sub.scale = Vector3.ONE * rr.randf_range(0.4, 0.6)
-				sub.rotation.y = rr.randf() * TAU
-				b.add_child(sub)
-		# мелкие камни рядом
-		for k in 2:
-			var pebble := MeshInstance3D.new()
-			pebble.mesh = _blob("pebble%d" % k, 0.3, 0.4, 7, 4, 0.3, 2.0, Color(0.38, 0.37, 0.35), Color(0.5, 0.48, 0.45))
-			pebble.material_override = _vmat()
-			var ang := rr.randf() * TAU
-			pebble.position = Vector3(sin(ang) * 1.25, 0.02, cos(ang) * 1.25)
-			b.add_child(pebble)
-	cs.shape = sh
-	b.add_child(cs)
-	# оптимизация: дальние детали не рисуются, мелочь — только вблизи
-	var far: float = Settings.view * 0.95
-	for c in b.get_children():
-		if c is GeometryInstance3D:
-			var small: bool = c.get_aabb().size.length() * c.scale.x < 1.6
-			c.visibility_range_end = 35.0 if small else far
-			c.visibility_range_end_margin = 4.0
-			if small:
-				c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	terrain_root.add_child(b)
-	return b
 
 
 func _build_grass() -> void:
@@ -553,6 +432,7 @@ func _build_grass() -> void:
 	terrain_root.add_child(grass_mmi)
 	_scatter("bush", Settings.grass / 12, rng)
 	_scatter("flower", Settings.grass / 6, rng)
+	_scatter("pebble", Settings.grass / 25, rng)
 
 
 ## Кусты и цветы одним MultiMesh на вид (1 вызов отрисовки).
@@ -560,7 +440,9 @@ func _scatter(kind: String, count: int, rng: RandomNumberGenerator) -> void:
 	if count <= 0:
 		return
 	var mesh: Mesh
-	if kind == "bush":
+	if kind == "pebble":
+		mesh = _blob("pebble0", 0.3, 0.4, 8, 4, 0.3, 2.0, Color(0.38, 0.37, 0.35), Color(0.55, 0.52, 0.48))
+	elif kind == "bush":
 		var sp := SphereMesh.new()
 		sp.radius = 0.55
 		sp.height = 0.8
@@ -587,12 +469,17 @@ func _scatter(kind: String, count: int, rng: RandomNumberGenerator) -> void:
 		var x := rng.randf_range(-HALF, HALF)
 		var z := rng.randf_range(-HALF, HALF)
 		var h := height_at(x, z)
-		if h < 1.2 or h > 6.5:
+		if kind == "pebble":
+			if h < 0.05 or h > 1.6:
+				continue
+		elif h < 1.2 or h > 6.5:
 			continue
 		var sc := rng.randf_range(0.7, 1.5)
-		var y := h + (0.18 if kind == "bush" else 0.25)
+		var y := h + (0.18 if kind == "bush" else (0.02 if kind == "pebble" else 0.25))
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.7, 1.0), sc)), Vector3(x, y, z)))
-		if kind == "bush":
+		if kind == "pebble":
+			mm.set_instance_color(i, Color.WHITE)
+		elif kind == "bush":
 			mm.set_instance_color(i, Color(0.2, 0.36, 0.16).lerp(Color(0.32, 0.46, 0.2), rng.randf()))
 		else:
 			mm.set_instance_color(i, cols[rng.randi() % cols.size()])
@@ -603,6 +490,8 @@ func _scatter(kind: String, count: int, rng: RandomNumberGenerator) -> void:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.roughness = 0.95
+	if kind == "pebble":
+		m = _vmat()
 	if kind == "flower":
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mi.material_override = m
@@ -803,10 +692,14 @@ func _set_res(id: int, alive: bool) -> void:
 	r.alive = alive
 	if alive:
 		r.hp = RES_HP[r.type]
+	# видимость — через экземпляр MultiMesh (нулевой масштаб = скрыт)
+	if r.has("mm"):
+		for mm in r.mm:
+			var cur: Transform3D = mm.get_instance_transform(r.mi)
+			var bs: Basis = r.xf.basis if alive else Basis().scaled(Vector3.ZERO)
+			mm.set_instance_transform(r.mi, Transform3D(bs, cur.origin))
 	var n: StaticBody3D = r.node
-	if n:
-		n.visible = alive
-		n.process_mode = Node.PROCESS_MODE_INHERIT if alive else Node.PROCESS_MODE_DISABLED
+	if is_instance_valid(n):
 		for c in n.get_children():
 			if c is CollisionShape3D:
 				c.set_deferred("disabled", not alive)
@@ -1250,3 +1143,206 @@ func crate_set(id: int, alive: bool) -> void:
 		for c in n.get_children():
 			if c is CollisionShape3D:
 				c.disabled = not alive
+
+
+# ---------------------------------------------------------------- модели ресурсов (mid poly, общие меши + MultiMesh)
+
+const RES_VARIANTS := ["pine0", "pine1", "oak0", "oak1", "rock0", "rock1", "rock2"]
+const CHUNK := 80.0
+const LOD_DIST := 95.0
+var _res_mesh := {}      # "variant|q" -> ArrayMesh
+var _res_groups := {}    # "variant|cx|cz" -> Array of resource ids
+
+
+## Добавить треугольники примитива в SurfaceTool: шум формы, трансформ, цвет граней.
+func _add_prim(st: SurfaceTool, prim: PrimitiveMesh, xf: Transform3D, col_a: Color, col_b: Color, amp := 0.0, freq := 1.0, seed_k := 0, droop := 0.0) -> void:
+	var arr := prim.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var nz := FastNoiseLite.new()
+	nz.seed = seed_k
+	nz.frequency = freq
+	for i in verts.size():
+		var v := verts[i]
+		if amp > 0.0:
+			v = v * (1.0 + nz.get_noise_3dv(v) * amp)
+		if droop != 0.0:
+			v.y -= Vector2(v.x, v.z).length() * droop
+		verts[i] = xf * v
+	for t in range(0, idx.size(), 3):
+		var a := verts[idx[t]]
+		var b := verts[idx[t + 1]]
+		var c := verts[idx[t + 2]]
+		var k := nz.get_noise_3dv((a + b + c) * 1.7) * 0.5 + 0.5
+		st.set_color(col_a.lerp(col_b, k))
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(c)
+
+
+func _cyl(top: float, bottom: float, h: float, seg: int, rings := 1) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = top
+	m.bottom_radius = bottom
+	m.height = h
+	m.radial_segments = seg
+	m.rings = rings
+	m.cap_top = top > 0.0
+	return m
+
+
+func _sph(r: float, h: float, seg: int, rings: int) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = r
+	m.height = h
+	m.radial_segments = seg
+	m.rings = rings
+	return m
+
+
+## q = 1 — вблизи (mid poly), q = 0 — вдали (упрощённо).
+func _res_variant_mesh(v: String, q: int) -> ArrayMesh:
+	var key := "%s|%d" % [v, q]
+	if _res_mesh.has(key):
+		return _res_mesh[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bark_a := Color(0.27, 0.19, 0.13)
+	var bark_b := Color(0.4, 0.3, 0.2)
+	var vi := int(v.right(1))
+	var I := Transform3D.IDENTITY
+	if v.begins_with("pine"):
+		var h := 5.6 + vi * 0.8
+		_add_prim(st, _cyl(0.07, 0.3, h, 10 if q else 6, 3 if q else 1), I.translated(Vector3(0, h / 2.0, 0)), bark_a, bark_b, 0.06 if q else 0.0, 3.0, 11)
+		if q:
+			for k in 4:
+				var ang := k * TAU / 4.0 + 0.4
+				var rx := Transform3D(Basis(Vector3.UP, ang) * Basis(Vector3.RIGHT, 1.25), Vector3(sin(ang) * 0.28, 0.18, cos(ang) * 0.28))
+				_add_prim(st, _cyl(0.04, 0.12, 0.7, 6), rx, bark_a, bark_b)
+		var g0: Color = [Color(0.11, 0.25, 0.15), Color(0.14, 0.3, 0.14)][vi]
+		var tiers := 6 if q else 4
+		for i in tiers:
+			var f := float(i) / float(tiers)
+			var r := lerpf(1.9, 0.45, f)
+			var th := lerpf(1.7, 1.0, f)
+			var y := 1.6 + f * (h - 1.9)
+			var cone := _cyl(0.04, r, th, 14 if q else 8, 2 if q else 1)
+			var xf := Transform3D(Basis(Vector3.UP, i * 0.9), Vector3(0, y + th / 2.0, 0))
+			_add_prim(st, cone, xf, g0.darkened(0.15), g0.lightened(0.18 + f * 0.1), 0.22 if q else 0.1, 2.2, 20 + i, 0.18)
+		_add_prim(st, _cyl(0.0, 0.42, 1.1, 8 if q else 5), I.translated(Vector3(0, h + 0.15, 0)), g0, g0.lightened(0.25))
+	elif v.begins_with("oak"):
+		var h := 2.7 + vi * 0.3
+		_add_prim(st, _cyl(0.17, 0.34, h, 10 if q else 6, 3 if q else 1), I.translated(Vector3(0, h / 2.0, 0)), bark_a, bark_b, 0.08 if q else 0.0, 2.5, 31)
+		var branches := [Vector3(0.8, 0.0, 0.3), Vector3(-0.7, 0.0, -0.4), Vector3(0.1, 0.0, -0.85)]
+		for b in branches:
+			var dir: Vector3 = (b + Vector3(0, 1.1, 0)).normalized()
+			var basis := Basis(dir.cross(Vector3.UP).normalized(), -Vector3.UP.angle_to(dir)) if dir.cross(Vector3.UP).length() > 0.01 else Basis()
+			_add_prim(st, _cyl(0.06, 0.13, 1.5, 7 if q else 4), Transform3D(basis, Vector3(0, h - 0.4, 0) + dir * 0.7), bark_a, bark_b)
+		var gs: Array = [[Color(0.2, 0.38, 0.15), Color(0.36, 0.52, 0.2)], [Color(0.28, 0.4, 0.13), Color(0.47, 0.55, 0.2)]][vi]
+		var blobs := [[Vector3(0, h + 1.0, 0), 1.35], [Vector3(1.0, h + 0.5, 0.3), 1.0], [Vector3(-0.95, h + 0.6, -0.35), 1.05],
+			[Vector3(0.2, h + 0.4, 1.0), 0.95], [Vector3(-0.2, h + 0.45, -1.0), 0.95], [Vector3(0.55, h + 1.45, -0.4), 0.8], [Vector3(-0.5, h + 1.4, 0.45), 0.8]]
+		var cnt := blobs.size() if q else 4
+		for bi in cnt:
+			var bp: Array = blobs[bi]
+			var s: float = bp[1]
+			_add_prim(st, _sph(s, s * 1.6, 12 if q else 7, 7 if q else 4), I.translated(bp[0]), gs[0], gs[1], 0.28, 1.3, 40 + bi + vi * 10)
+	else:
+		var warm: Color = [Color(0.44, 0.4, 0.35), Color(0.37, 0.38, 0.39), Color(0.42, 0.4, 0.37)][vi]
+		var moss := Color(0.32, 0.4, 0.22)
+		var st2 := st
+		var main := _sph(1.0, 1.5 + vi * 0.1, 18 if q else 9, 11 if q else 5)
+		_add_prim(st2, main, Transform3D(Basis().scaled(Vector3(1.1, 0.95, 1.0)), Vector3(0, 0.42, 0)), warm.darkened(0.2), warm.lightened(0.2), 0.3, 0.9 + vi * 0.2, 60 + vi)
+		if q:
+			# мох сверху — отдельная шапка
+			_add_prim(st2, _sph(0.75, 0.5, 12, 4), I.translated(Vector3(0.1, 1.08, 0.05)), moss.darkened(0.1), moss.lightened(0.15), 0.35, 1.5, 70 + vi)
+		if vi >= 1:
+			var subs := [[Vector3(1.1, 0.2, 0.3), 0.55], [Vector3(-0.6, 0.15, 1.0), 0.42]] if vi == 1 else [[Vector3(-1.05, 0.25, -0.2), 0.6]]
+			for sb in subs:
+				var s2: float = sb[1]
+				_add_prim(st2, _sph(s2, s2 * 1.4, 12 if q else 6, 7 if q else 3), I.translated(sb[0]), warm.darkened(0.25), warm.lightened(0.1), 0.3, 1.4, 80 + vi)
+		if q:
+			for k in 3:
+				var ang := k * 2.1 + vi
+				_add_prim(st2, _sph(0.16, 0.2, 7, 4), I.translated(Vector3(sin(ang) * 1.35, 0.03, cos(ang) * 1.35)), warm.darkened(0.2), warm, 0.3, 2.0, 90 + k)
+	st.generate_normals()
+	var m := st.commit()
+	_res_mesh[key] = m
+	return m
+
+
+func _res_variant(r: Dictionary, rr: RandomNumberGenerator) -> String:
+	if r.type == "tree":
+		return ("oak%d" if rr.randf() < 0.4 else "pine%d") % (rr.randi() % 2)
+	return "rock%d" % (rr.randi() % 3)
+
+
+## Коллизия ресурса (без мешей) + запись в группу MultiMesh.
+func _make_res_node(r: Dictionary) -> StaticBody3D:
+	var rr := RandomNumberGenerator.new()
+	rr.seed = int(r.id) * 7919 + world_seed
+	var v := _res_variant(r, rr)
+	r.variant = v
+	var sc := float(r.scale)
+	var bs := Basis(Vector3.UP, rr.randf() * TAU)
+	if v.begins_with("rock"):
+		bs = bs.scaled(Vector3(rr.randf_range(0.9, 1.2), rr.randf_range(0.85, 1.15), rr.randf_range(0.9, 1.1)))
+	r.xf = Transform3D(bs.scaled(Vector3.ONE * sc), r.pos)
+	var cx := int(floor((r.pos.x + HALF) / CHUNK))
+	var cz := int(floor((r.pos.z + HALF) / CHUNK))
+	var gk := "%s|%d|%d" % [v, cx, cz]
+	if not _res_groups.has(gk):
+		_res_groups[gk] = []
+	_res_groups[gk].append(int(r.id))
+	var b := StaticBody3D.new()
+	b.position = r.pos
+	b.scale = Vector3.ONE * sc
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	if r.type == "tree":
+		sh.radius = 0.35
+		sh.height = 3.0
+		cs.position.y = 1.5
+	else:
+		sh.radius = 0.95
+		sh.height = 1.3
+		cs.position.y = 0.45
+	cs.shape = sh
+	b.add_child(cs)
+	terrain_root.add_child(b)
+	return b
+
+
+func _build_res_mm() -> void:
+	var far: float = Settings.view + 30.0
+	for gk in _res_groups:
+		var ids: Array = _res_groups[gk]
+		var v: String = gk.split("|")[0]
+		var center := Vector3.ZERO
+		for id in ids:
+			center += resources[id].pos
+		center /= ids.size()
+		for q in [1, 0]:
+			if q == 0 and far <= LOD_DIST:
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = _res_variant_mesh(v, q)
+			mm.instance_count = ids.size()
+			for i in ids.size():
+				var r: Dictionary = resources[ids[i]]
+				mm.set_instance_transform(i, Transform3D(r.xf.basis, r.xf.origin - center))
+				if not r.has("mm"):
+					r.mm = []
+				r.mm.append(mm)
+				r.mi = i
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.position = center
+			mi.material_override = _vmat()
+			if q == 1:
+				mi.visibility_range_end = minf(LOD_DIST, far)
+			else:
+				mi.visibility_range_begin = LOD_DIST
+				mi.visibility_range_end = far
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			terrain_root.add_child(mi)

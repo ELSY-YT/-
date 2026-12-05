@@ -21,7 +21,7 @@ var ip_lbl: Label
 var ip_btn: Button
 var _ip_shown := false
 const ACCENT := Color(0.91, 0.45, 0.17)
-const VERSION := "0.1.7"
+const VERSION := "0.1.8"
 
 
 func _ready() -> void:
