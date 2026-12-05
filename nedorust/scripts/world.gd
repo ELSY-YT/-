@@ -288,7 +288,19 @@ func generate(s: int) -> void:
 			var x := xi * step
 			var z := zi * step
 			var h := heights[z * w + x]
-			st.set_color(_ground_color(h, cn.get_noise_2d(x, z)))
+			var hx := heights[z * w + mini(x + step, SIZE)] - heights[z * w + maxi(x - step, 0)]
+			var hz := heights[mini(z + step, SIZE) * w + x] - heights[maxi(z - step, 0) * w + x]
+			var slope := Vector2(hx, hz).length() / (2.0 * step)
+			var c := _ground_color(h, cn.get_noise_2d(x, z))
+			# склоны — камень и земля, пятна сухой травы, мокрый песок у воды
+			c = c.lerp(Color(0.42, 0.4, 0.36), smoothstep(0.45, 0.9, slope))
+			var patch := cn.get_noise_2d(x * 0.35 + 100.0, z * 0.35)
+			if h > 1.4:
+				c = c.lerp(Color(0.5, 0.5, 0.3), smoothstep(0.25, 0.6, patch) * 0.5)
+				c = c.lerp(Color(0.36, 0.3, 0.22), smoothstep(0.35, 0.7, -patch) * 0.35)
+			elif h < 0.25:
+				c = c.darkened(0.18)
+			st.set_color(c)
 			st.add_vertex(Vector3(x - HALF, h, z - HALF))
 	for zi in n - 1:
 		for xi in n - 1:
@@ -447,12 +459,25 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 		sh.height = 1.2
 		cs.position.y = 0.4
 		var rock := MeshInstance3D.new()
-		rock.mesh = _blob("rock%d" % (int(r.id) % 4), 1.0, 1.7, 10, 7, 0.3, 0.9, Color(0.36, 0.35, 0.33), Color(0.5, 0.48, 0.44), Color(0.3, 0.38, 0.22))
+		var vi := int(r.id) % 6
+		var warm := Color(0.42, 0.38, 0.33) if vi % 2 == 0 else Color(0.35, 0.36, 0.37)
+		rock.mesh = _blob("rock%d" % vi, 1.0, 1.5 + vi * 0.08, 12, 8, 0.26 + vi * 0.03, 0.8 + vi * 0.15, warm.darkened(0.15), warm.lightened(0.18), Color(0.3, 0.38, 0.22))
 		rock.material_override = _vmat()
 		rock.position.y = 0.45
 		rock.rotation = Vector3(rr.randf_range(-0.15, 0.15), rr.randf() * TAU, rr.randf_range(-0.15, 0.15))
 		rock.scale = Vector3(rr.randf_range(0.9, 1.2), rr.randf_range(0.85, 1.15), rr.randf_range(0.85, 1.1))
 		b.add_child(rock)
+		# кластер: рядом ещё 1–2 валуна поменьше
+		if rr.randf() < 0.45:
+			for k in rr.randi_range(1, 2):
+				var sub := MeshInstance3D.new()
+				sub.mesh = _blob("rock%d" % ((vi + k + 1) % 6), 1.0, 1.4, 9, 6, 0.3, 1.1, Color(0.36, 0.35, 0.33), Color(0.52, 0.5, 0.46), Color(0.3, 0.38, 0.22))
+				sub.material_override = _vmat()
+				var a2 := rr.randf() * TAU
+				sub.position = Vector3(sin(a2) * 1.05, 0.15, cos(a2) * 1.05)
+				sub.scale = Vector3.ONE * rr.randf_range(0.4, 0.6)
+				sub.rotation.y = rr.randf() * TAU
+				b.add_child(sub)
 		# мелкие камни рядом
 		for k in 2:
 			var pebble := MeshInstance3D.new()
@@ -463,6 +488,15 @@ func _make_res_node(r: Dictionary) -> StaticBody3D:
 			b.add_child(pebble)
 	cs.shape = sh
 	b.add_child(cs)
+	# оптимизация: дальние детали не рисуются, мелочь — только вблизи
+	var far: float = Settings.view * 0.95
+	for c in b.get_children():
+		if c is GeometryInstance3D:
+			var small: bool = c.get_aabb().size.length() * c.scale.x < 1.6
+			c.visibility_range_end = 35.0 if small else far
+			c.visibility_range_end_margin = 4.0
+			if small:
+				c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terrain_root.add_child(b)
 	return b
 
@@ -509,7 +543,66 @@ func _build_grass() -> void:
 	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	grass_mmi.material_override = gm
 	grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grass_mmi.visibility_range_end = minf(Settings.view, 90.0)
 	terrain_root.add_child(grass_mmi)
+	_scatter("bush", Settings.grass / 12, rng)
+	_scatter("flower", Settings.grass / 6, rng)
+
+
+## Кусты и цветы одним MultiMesh на вид (1 вызов отрисовки).
+func _scatter(kind: String, count: int, rng: RandomNumberGenerator) -> void:
+	if count <= 0:
+		return
+	var mesh: Mesh
+	if kind == "bush":
+		var sp := SphereMesh.new()
+		sp.radius = 0.55
+		sp.height = 0.8
+		sp.radial_segments = 7
+		sp.rings = 3
+		mesh = sp
+	else:
+		var fl := SphereMesh.new()
+		fl.radius = 0.07
+		fl.height = 0.12
+		fl.radial_segments = 5
+		fl.rings = 2
+		mesh = fl
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = count
+	var i := 0
+	var tries := 0
+	var cols := [Color(0.95, 0.9, 0.3), Color(0.95, 0.95, 0.95), Color(0.85, 0.35, 0.45), Color(0.55, 0.5, 0.95)]
+	while i < count and tries < count * 6:
+		tries += 1
+		var x := rng.randf_range(-HALF, HALF)
+		var z := rng.randf_range(-HALF, HALF)
+		var h := height_at(x, z)
+		if h < 1.2 or h > 6.5:
+			continue
+		var sc := rng.randf_range(0.7, 1.5)
+		var y := h + (0.18 if kind == "bush" else 0.25)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.7, 1.0), sc)), Vector3(x, y, z)))
+		if kind == "bush":
+			mm.set_instance_color(i, Color(0.2, 0.36, 0.16).lerp(Color(0.32, 0.46, 0.2), rng.randf()))
+		else:
+			mm.set_instance_color(i, cols[rng.randi() % cols.size()])
+		i += 1
+	mm.visible_instance_count = i
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.95
+	if kind == "flower":
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = minf(Settings.view, 110.0 if kind == "bush" else 50.0)
+	terrain_root.add_child(mi)
 
 
 func _clear_world() -> void:

@@ -21,7 +21,7 @@ var ip_lbl: Label
 var ip_btn: Button
 var _ip_shown := false
 const ACCENT := Color(0.91, 0.45, 0.17)
-const VERSION := "0.1.5"
+const VERSION := "0.1.6"
 
 
 func _ready() -> void:
@@ -62,6 +62,7 @@ func _ready() -> void:
 	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_lbl.add_theme_color_override("font_color", Color(1, 0.8, 0.5))
 	root.add_child(status_lbl)
+	root.move_child(create_btn, -1)
 	Net.games_changed.connect(_refresh_games)
 	show_main()
 
@@ -515,8 +516,8 @@ func _show(id: String) -> void:
 	for k in panels:
 		panels[k].visible = k == id
 	status_lbl.text = ""
-	bg.color = Color(0.02, 0.03, 0.04, 0.55 if _in_game else 0.0)
-	shade.visible = true
+	bg.color = Color(0.02, 0.03, 0.04, 0.55) if _in_game else Color(0, 0, 0, 1)
+	shade.visible = _in_game
 	side.visible = not _in_game
 	create_btn.visible = id == "join" and not _in_game
 	for k in tab_btns:

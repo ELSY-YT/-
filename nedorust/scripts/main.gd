@@ -17,7 +17,6 @@ func _ready() -> void:
 	menu = MenuScript.new()
 	menu.main = self
 	add_child(menu)
-	world.start_preview()
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_failed)
 	multiplayer.server_disconnected.connect(_on_server_gone)
@@ -75,7 +74,6 @@ func _on_server_gone() -> void:
 func leave() -> void:
 	world.reset()
 	Net.stop()
-	world.start_preview()
 	menu.show_main()
 
 
