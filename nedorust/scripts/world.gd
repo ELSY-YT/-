@@ -44,6 +44,9 @@ var terrain_root: Node3D
 var sun: DirectionalLight3D
 var env: Environment
 var grass_mmi: MultiMeshInstance3D
+var tower_pos := Vector3(9999, 0, 9999)
+var crates: Array = []   # {"id", "pos", "alive", "node"}
+const CRATE_RESPAWN := 120.0
 var cam_pivot: Node3D
 var spring: SpringArm3D
 var camera: Camera3D
@@ -342,6 +345,7 @@ func generate(s: int) -> void:
 	water.position.y = -0.1
 	terrain_root.add_child(water)
 
+	_build_tower(s)
 	# ресурсы
 	var rng := RandomNumberGenerator.new()
 	rng.seed = s
@@ -353,6 +357,8 @@ func generate(s: int) -> void:
 		var t := "tree" if resources.size() < TREES else "rock"
 		var x := rng.randf_range(-HALF + 8, HALF - 8)
 		var z := rng.randf_range(-HALF + 8, HALF - 8)
+		if Vector2(x - tower_pos.x, z - tower_pos.z).length() < 10.0:
+			continue
 		var h := height_at(x, z)
 		if h < 1.1:
 			continue
@@ -820,6 +826,9 @@ func send_inv(a) -> void:
 
 func do_action(a, kind: String, target: String) -> void:
 	var t: Dictionary = TOOLS[a.cur_tool()]
+	if kind == "crate":
+		_open_crate(a, int(target))
+		return
 	if kind == "res":
 		var id := int(target)
 		if id < 0 or id >= resources.size():
@@ -918,6 +927,19 @@ func find_target(a, rng: float) -> Dictionary:
 		if score < best_score:
 			best_score = score
 			best = {"kind": "hit", "id": str(o.name), "pos": o.position}
+	for cr in crates:
+		if not cr.alive:
+			continue
+		var cv: Vector3 = cr.pos - a.position
+		if absf(cv.y) > 2.2:
+			continue
+		cv.y = 0
+		if cv.length() > rng + 0.7:
+			continue
+		var cscore := cv.length() - fwd.dot(cv.normalized()) * 1.5 - 0.5
+		if cscore < best_score:
+			best_score = cscore
+			best = {"kind": "crate", "id": str(cr.id), "pos": cr.pos}
 	for r in resources:
 		if not r.alive:
 			continue
@@ -1085,4 +1107,146 @@ func map_image() -> ImageTexture:
 		var py := int((r.pos.z + HALF) / SIZE * n)
 		if px >= 0 and py >= 0 and px < n and py < n:
 			img.set_pixel(px, py, Color(0.16, 0.3, 0.14) if r.type == "tree" else Color(0.6, 0.6, 0.6))
+	var tx := int((tower_pos.x + HALF) / SIZE * n)
+	var ty := int((tower_pos.z + HALF) / SIZE * n)
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			if tx + dx >= 0 and ty + dy >= 0 and tx + dx < n and ty + dy < n:
+				img.set_pixel(tx + dx, ty + dy, Color(0.75, 0.2, 0.15) if absi(dx) < 3 and absi(dy) < 3 else Color(0.1, 0.1, 0.1))
 	return ImageTexture.create_from_image(img)
+
+
+# ---------------------------------------------------------------- вышка с ящиками
+
+func _tbox(parent: Node3D, size: Vector3, pos: Vector3, col: Color, solid := true, rot := Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.rotation = rot
+	mi.material_override = _mat("tw%s" % col.to_html(), col)
+	mi.visibility_range_end = Settings.view * 1.2
+	parent.add_child(mi)
+	if solid:
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = size
+		cs.shape = sh
+		cs.position = pos
+		cs.rotation = rot
+		parent.add_child(cs)
+
+
+func _build_tower(s: int) -> void:
+	var rr := RandomNumberGenerator.new()
+	rr.seed = s + 991
+	tower_pos = Vector3(9999, 0, 9999)
+	for i in 400:
+		var x := rr.randf_range(-HALF * 0.55, HALF * 0.55)
+		var z := rr.randf_range(-HALF * 0.55, HALF * 0.55)
+		if Vector2(x, z).length() < 30.0:
+			continue
+		var h := height_at(x, z)
+		var flat := absf(height_at(x + 4, z) - height_at(x - 4, z)) + absf(height_at(x, z + 4) - height_at(x, z - 4))
+		if h > 1.8 and h < 6.0 and flat < 1.2:
+			tower_pos = Vector3(x, h, z)
+			break
+	if tower_pos.x > 9000:
+		tower_pos = Vector3(40, height_at(40, 40), 40)
+	var tb := StaticBody3D.new()
+	tb.position = tower_pos
+	terrain_root.add_child(tb)
+	var steel := Color(0.36, 0.38, 0.4)
+	var rust := Color(0.5, 0.3, 0.2)
+	var plank := Color(0.45, 0.36, 0.26)
+	# бетонное основание
+	_tbox(tb, Vector3(7, 0.6, 7), Vector3(0, 0.0, 0), Color(0.55, 0.55, 0.52))
+	# 4 опоры и раскосы
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_tbox(tb, Vector3(0.3, 10.4, 0.3), Vector3(sx * 2.6, 5.2, sz * 2.6), steel)
+	for lvl in [2.5, 6.5]:
+		for sz in [-1, 1]:
+			_tbox(tb, Vector3(5.5, 0.15, 0.15), Vector3(0, lvl, sz * 2.6), rust, false)
+			_tbox(tb, Vector3(0.15, 0.15, 5.5), Vector3(sz * 2.6, lvl, 0), rust, false)
+	# площадки
+	_tbox(tb, Vector3(6, 0.25, 6), Vector3(0, 5.0, 0), plank)
+	_tbox(tb, Vector3(6, 0.25, 6), Vector3(0, 10.0, 0), plank)
+	# перила наверху (со стороны x=-3 проход к пандусу)
+	for sz in [-1, 1]:
+		_tbox(tb, Vector3(6, 1.0, 0.1), Vector3(0, 10.6, sz * 3.0), rust)
+	_tbox(tb, Vector3(0.1, 1.0, 6), Vector3(3.0, 10.6, 0), rust)
+	_tbox(tb, Vector3(0.1, 1.0, 4.4), Vector3(-3.0, 10.6, 0.8), rust)
+	# крыша
+	_tbox(tb, Vector3(6.6, 0.2, 6.6), Vector3(0, 13.0, 0), Color(0.3, 0.32, 0.34), false)
+	# пандусы снаружи: земля -> 1-я площадка (x=+3.8), 1-я -> 2-я (x=-3.8)
+	_ramp(tb, 3.8, 0.3, -3.6, 5.0, 3.0)
+	_ramp(tb, -3.8, 5.0, 4.2, 10.1, -2.4)
+	_tbox(tb, Vector3(1.4, 0.25, 2.4), Vector3(-3.8, 4.95, 4.1), plank)
+	# ящики: внизу и наверху
+	crates.clear()
+	_add_crate(tower_pos + Vector3(-1.5, 0.3, -1.5))
+	_add_crate(tower_pos + Vector3(1.2, 10.12, -1.2))
+
+
+func _ramp(tb: Node3D, x: float, y0: float, z0: float, y1: float, z1: float) -> void:
+	var dz := z1 - z0
+	var dy := y1 - y0
+	var l := sqrt(dz * dz + dy * dy)
+	var ang := atan2(dy, absf(dz)) * (-1.0 if dz > 0 else 1.0)
+	_tbox(tb, Vector3(1.4, 0.2, l), Vector3(x, (y0 + y1) / 2.0, (z0 + z1) / 2.0), Color(0.42, 0.42, 0.44), true, Vector3(ang, 0, 0))
+
+
+func _add_crate(pos: Vector3) -> void:
+	var id := crates.size()
+	var n := StaticBody3D.new()
+	n.position = pos
+	_tbox(n, Vector3(1.1, 0.7, 0.75), Vector3(0, 0.35, 0), Color(0.3, 0.38, 0.22))
+	_tbox(n, Vector3(1.14, 0.12, 0.79), Vector3(0, 0.66, 0), Color(0.22, 0.28, 0.16), false)
+	_tbox(n, Vector3(0.2, 0.12, 0.05), Vector3(0, 0.5, 0.4), Color(0.75, 0.7, 0.3), false)
+	terrain_root.add_child(n)
+	crates.append({"id": id, "pos": pos + Vector3(0, 0.4, 0), "alive": true, "node": n})
+
+
+func _open_crate(a, id: int) -> void:
+	if id < 0 or id >= crates.size() or not crates[id].alive:
+		return
+	if a.position.distance_to(crates[id].pos) > 3.5:
+		return
+	var loot := {"wood": randi_range(20, 45), "stone": randi_range(15, 35)}
+	var roll := randf()
+	var gun := ""
+	if roll < 0.04:
+		gun = "ak"
+	elif roll < 0.16:
+		gun = "pm"
+	elif roll < 0.36:
+		gun = "revolver"
+	var parts := []
+	for k in loot:
+		a.inv[k] = int(a.inv.get(k, 0)) + int(loot[k])
+	parts.append("дерево +%d, камень +%d" % [loot.wood, loot.stone])
+	if gun != "" and int(a.inv.get(gun, 0)) == 0:
+		a.inv[gun] = 1
+		parts.append(TOOLS[gun].name + "!")
+	send_inv(a)
+	if not a.is_bot:
+		cl_feed.rpc_id(a.peer_id, "Ящик: " + ", ".join(parts))
+	crate_set.rpc(id, false)
+	get_tree().create_timer(CRATE_RESPAWN).timeout.connect(func():
+		if running and id < crates.size():
+			crate_set.rpc(id, true))
+
+
+@rpc("authority", "call_local", "reliable")
+func crate_set(id: int, alive: bool) -> void:
+	if id < 0 or id >= crates.size():
+		return
+	crates[id].alive = alive
+	var n: Node3D = crates[id].node
+	if is_instance_valid(n):
+		n.visible = alive
+		for c in n.get_children():
+			if c is CollisionShape3D:
+				c.disabled = not alive
