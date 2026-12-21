@@ -125,7 +125,7 @@ class Brain(private val store: CommandStore) {
         private val NAMES = ACTIONS.map { it.name }.toSet() + "run"
         private const val Q = "\\\""   // a JSON quote inside a GBNF string literal
 
-        private val WAKE = Regex("^(джарвис|jarvis|эй джарвис|окей джарвис)[,!. ]*", RegexOption.IGNORE_CASE)
+        private val WAKE = Regex("^(эй |окей )?(джарвис|jarvis|джервис|жарвис)[,!. ]*", RegexOption.IGNORE_CASE)
         private val CREATE = Regex("^(создай|сделай|добавь|запомни|новая)( новую)? команд[ау]|^научись", RegexOption.IGNORE_CASE)
         private val DELETE = Regex("^(удали|забудь) команд[ау]\\s+(.+)$", RegexOption.IGNORE_CASE)
 

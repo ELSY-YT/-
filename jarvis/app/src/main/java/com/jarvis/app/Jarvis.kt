@@ -97,6 +97,8 @@ object Jarvis {
             TextToSpeech.QUEUE_FLUSH, null, "test")
     }
 
+    fun speaking() = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+
     fun llm(): Llm = if (prefs.backend == "ollama") OllamaLlm(prefs) else LocalLlm(prefs)
 
     private fun emit(type: String, vararg kv: Pair<String, Any?>) {
@@ -300,5 +302,10 @@ object Jarvis {
 }
 
 class StopReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) { if (intent.action == Jarvis.ACTION_STOP) Jarvis.stop() }
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Jarvis.ACTION_STOP -> Jarvis.stop()
+            WakeService.ACTION_OFF -> { Jarvis.init(context); Jarvis.prefs.set("wake", "false"); WakeService.stop(context) }
+        }
+    }
 }

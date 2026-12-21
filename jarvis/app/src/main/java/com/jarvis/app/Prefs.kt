@@ -18,6 +18,7 @@ class Prefs(private val file: File) {
     var voiceName = ""                     // a specific system voice, "" = engine default
     var ttsEngine = ""                     // TTS engine package, "" = system default (RHVoice, Piper etc. if installed)
     var sir = true                         // address the user as "сэр"
+    var wake = false                       // wait for the word «Джарвис»
 
     init { load() }
 
@@ -31,13 +32,14 @@ class Prefs(private val file: File) {
             speak = o.optBoolean("speak", speak); handsSteps = o.optInt("handsSteps", handsSteps)
             voicePitch = o.optDouble("voicePitch", voicePitch.toDouble()).toFloat(); voiceRate = o.optDouble("voiceRate", voiceRate.toDouble()).toFloat()
             voiceName = o.optString("voiceName", voiceName); ttsEngine = o.optString("ttsEngine", ttsEngine); sir = o.optBoolean("sir", sir)
+            wake = o.optBoolean("wake", wake)
         }
     }
 
     fun toJson(): JSONObject = JSONObject().put("backend", backend).put("localModel", localModel).put("threads", threads)
         .put("nCtx", nCtx).put("ollamaUrl", ollamaUrl).put("ollamaModel", ollamaModel).put("speak", speak).put("handsSteps", handsSteps)
         .put("voicePitch", voicePitch.toDouble()).put("voiceRate", voiceRate.toDouble()).put("voiceName", voiceName)
-        .put("ttsEngine", ttsEngine).put("sir", sir)
+        .put("ttsEngine", ttsEngine).put("sir", sir).put("wake", wake)
 
     @Synchronized fun save() { file.parentFile?.mkdirs(); file.writeText(toJson().toString(1)) }
 
@@ -57,6 +59,7 @@ class Prefs(private val file: File) {
             "voiceName" -> voiceName = value
             "ttsEngine" -> ttsEngine = value
             "sir" -> sir = value == "true"
+            "wake" -> wake = value == "true"
         }
         save()
     }

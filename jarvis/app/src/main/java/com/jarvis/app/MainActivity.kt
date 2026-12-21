@@ -60,6 +60,7 @@ class MainActivity : Activity() {
         }
         Jarvis.listener = { ev -> runOnUiThread { js("onJ(" + JSONObject.quote(ev.toString()) + ")") } }
         web.loadUrl("file:///android_asset/www/index.html")
+        if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this)
         handleIntent(intent)
     }
 
@@ -75,6 +76,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         recognizer?.destroy(); recognizer = null
+        WakeService.hold(false)
         Jarvis.listener = null
         super.onDestroy()
     }
@@ -103,6 +105,7 @@ class MainActivity : Activity() {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)   // offline if the Russian voice pack is installed
+        WakeService.hold(true)
         recognizer?.startListening(i)
         event("listening", "on" to true)
     }
@@ -114,6 +117,7 @@ class MainActivity : Activity() {
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { event("listening", "on" to false) }
         override fun onError(error: Int) {
+            WakeService.hold(false)
             event("listening", "on" to false)
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не расслышал."
@@ -124,6 +128,7 @@ class MainActivity : Activity() {
             event("hint", "text" to msg)
         }
         override fun onResults(results: Bundle?) {
+            WakeService.hold(false)
             event("listening", "on" to false)
             val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
             Jarvis.handle(text)
@@ -136,7 +141,9 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_MIC && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) listen()
+        if (requestCode == REQ_MIC && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this) else listen()
+        }
         event("perms")
     }
 
@@ -170,6 +177,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopListen() = runOnUiThread { recognizer?.stopListening() }
         @JavascriptInterface fun stop() = Jarvis.stop()
         @JavascriptInterface fun busy() = Jarvis.busy
+        @JavascriptInterface fun waking() = WakeService.running
 
         @JavascriptInterface fun commands(): String = Jarvis.store.toJson().toString()
         @JavascriptInterface fun saveCommand(json: String): String = runCatching {
@@ -190,6 +198,12 @@ class MainActivity : Activity() {
         @JavascriptInterface fun setPref(key: String, value: String) {
             Jarvis.prefs.set(key, value)
             if (key == "ttsEngine") Jarvis.initTts() else if (key.startsWith("voice")) Jarvis.applyVoice()
+            if (key == "wake") runOnUiThread {
+                if (value != "true") WakeService.stop(this@MainActivity)
+                else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+                else WakeService.start(this@MainActivity)
+            }
         }
         @JavascriptInterface fun voices(): String = Jarvis.voicesJson().toString()
         @JavascriptInterface fun engines(): String = Jarvis.enginesJson().toString()
