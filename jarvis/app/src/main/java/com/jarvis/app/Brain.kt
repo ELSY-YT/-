@@ -452,6 +452,11 @@ ${actionList()}${commandList()}"""
             Regex("^(сделай )?скриншот$").matches(t) -> Step("screen", "screenshot")
             Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (\\d{1,3}) ?(?:мин\\p{L}*|м)?$").find(t) != null ->
                 Step("timer", Regex("(\\d+)").find(t)!!.value)
+            Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (\\d{1,4}) ?(сек\\p{L}*|с)$").find(t)?.let { m ->
+                return Step("timer", (m.groupValues[1].toInt() * 1).toString() + "s") } != null -> null
+            Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (?:(\\d{1,2}) )?час\\p{L}*$").find(t)?.let { m ->
+                return Step("timer", ((m.groupValues[1].toIntOrNull() ?: 1) * 60).toString()) } != null -> null
+            Regex("^(какой сегодня день|какое сегодня число|какая сегодня дата|какой день недели|какой сегодня день недели|какая дата)$").matches(t) -> Step("time", "date")
             Regex("^(?:поставь |заведи |разбуди меня )?(?:будильник )?(?:на |в )(\\d{1,2})[: ](\\d{2})$").find(t)?.let { m ->
                 if (("будильник" in t || "разбуди" in t) && m.groupValues[1].toInt() < 24 && m.groupValues[2].toInt() < 60)
                     return Step("alarm", m.groupValues[1] + ":" + m.groupValues[2]) else null } != null -> null

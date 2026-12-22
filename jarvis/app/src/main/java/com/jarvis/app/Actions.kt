@@ -73,7 +73,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "settings" -> settings(s.v)
         "brightness" -> brightness(s.v)
         "battery" -> battery().also(say)
-        "time" -> time().also(say)
+        "time" -> (if (s.v == "date") date() else time()).also(say)
         "note" -> note(s.v)
         "read_notes" -> readNotes().also(say)
         "read_notifs" -> NotifService.read(ctx).also(say)
@@ -206,6 +206,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         return "Заряд $pct%" + if (bm.isCharging) ", заряжается." else "."
     }
 
+    private fun date(): String = SimpleDateFormat("'Сегодня' EEEE, d MMMM yyyy", Locale("ru")).format(Date())
+
     private fun time(): String = SimpleDateFormat("'Сейчас' HH:mm, EEEE, d MMMM", Locale("ru")).format(Date())
 
     // ---------- clock ----------
@@ -219,10 +221,12 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     }
 
     private fun timer(v: String): String {
-        val min = (Regex("\\d+").find(v)?.value?.toIntOrNull() ?: return "не понял время").coerceIn(1, 1440)
-        val ok = start(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, min * 60)
+        val secs = v.endsWith("s")
+        val n = (Regex("\\d+").find(v)?.value?.toIntOrNull() ?: return "не понял время").coerceIn(1, if (secs) 3600 else 1440)
+        val min = n
+        val ok = start(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, if (secs) n else n * 60)
             .putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис").putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-        return if (ok) "таймер на $min мин" else "нет приложения часов"
+        return if (ok) (if (secs) "таймер на $n сек" else "таймер на $min мин") else "нет приложения часов"
     }
 
     // ---------- web ----------
