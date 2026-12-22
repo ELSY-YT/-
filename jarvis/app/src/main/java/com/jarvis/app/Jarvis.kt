@@ -118,12 +118,17 @@ object Jarvis {
         listener?.invoke(o)
     }
 
+    @Volatile private var lastSaid = ""
+    private val SHUT = setOf("замолчи", "хватит", "тихо", "помолчи", "не говори", "перестань говорить", "молчи")
+    private val REPEAT = setOf("повтори", "повтори ещё раз", "повтори еще раз", "что ты сказал", "что ты сказала", "ещё раз", "еще раз", "не расслышал")
+
     fun say(raw: String) {
         if (raw.isBlank()) return
         // Jarvis manner: short replies end with "сэр"
         val text = if (prefs.sir && raw.length < 70 && !raw.contains("сэр", true) && raw.trimEnd().last() in ".!")
             raw.trimEnd().dropLast(1) + ", сэр" + raw.trimEnd().last() else raw
         emit("say", "text" to text)
+        if (!raw.startsWith("Не понял")) lastSaid = text
         if (prefs.speak && ttsReady) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime())
     }
 
@@ -135,6 +140,16 @@ object Jarvis {
     fun handle(text: String, handsMode: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
+        val nq = Brain.norm(t).trim()
+        if (nq in SHUT) { runCatching { tts?.stop() }; emit("user", "text" to t); return }
+        if (nq in REPEAT && !busy) {
+            emit("user", "text" to t)
+            if (lastSaid.isBlank()) say("Повторять пока нечего.") else {
+                emit("say", "text" to lastSaid)
+                if (prefs.speak && ttsReady) tts?.speak(lastSaid, TextToSpeech.QUEUE_FLUSH, null, "r" + System.nanoTime())
+            }
+            return
+        }
         if (busy) { emit("error", "text" to "Я ещё выполняю прошлую задачу. Нажми «Стоп», если надо прервать."); return }
         busy = true
         emit("user", "text" to t)
