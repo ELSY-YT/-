@@ -167,6 +167,7 @@ class MainActivity : Activity() {
             .put("contacts", has(Manifest.permission.READ_CONTACTS))
             .put("dnd", nm.isNotificationPolicyAccessGranted)
             .put("write", Settings.System.canWrite(this))
+            .put("listen", NotifService.enabled(this))
             .put("notif", Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS))
     }
 
@@ -226,6 +227,7 @@ class MainActivity : Activity() {
                 "mic" -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
                 "contacts" -> requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 11)
                 "notif" -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
+                "listen" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 "dnd" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                 "write" -> startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
             }

@@ -76,6 +76,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "time" -> time().also(say)
         "note" -> note(s.v)
         "read_notes" -> readNotes().also(say)
+        "read_notifs" -> NotifService.read(ctx).also(say)
+        "clear_notifs" -> NotifService.clear().also(say)
         "screen" -> JarvisAccess.instance?.let { if (it.global(s.v)) "ок" else "не получилось" } ?: needAccess()
         "tap" -> JarvisAccess.instance?.let { if (it.tapText(s.v)) "нажал «${s.v}»" else "не нашёл «${s.v}» на экране" } ?: needAccess()
         "type" -> JarvisAccess.instance?.let { if (it.type(s.v)) "ввёл" else "нет поля для ввода" } ?: needAccess()

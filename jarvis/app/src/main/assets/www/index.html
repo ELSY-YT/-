@@ -171,7 +171,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 
       <div class="card">
         <h3>Поведение</h3>
-        <div class="row"><span class="chip" id="speakChip">🔊 Отвечать голосом</span><span class="chip" id="wakeChip">👂 Ждать слово «Джарвис»</span></div>
+        <div class="row"><span class="chip" id="speakChip">🔊 Отвечать голосом</span><span class="chip" id="notifChip">📩 Читать уведомления вслух</span><span class="chip" id="wakeChip">👂 Ждать слово «Джарвис»</span></div>
         <div class="dim" style="margin-top:6px">Скажите «Джарвис, включи фонарик» или просто «Джарвис» и затем команду. Работает и при свёрнутом приложении, пока в шторке висит значок. Лучше скачать русский офлайн-пакет распознавания.</div>
         <label>Максимум шагов в режиме «сам»</label>
         <input class="in" id="handsSteps" type="number" min="3" max="25">
@@ -334,6 +334,7 @@ function renderPerms() {
     ['access', 'Руки (Спец. возможности)', 'нажимать, листать, режим «сам»'],
     ['mic', 'Микрофон', 'голосовые команды'],
     ['contacts', 'Контакты', '«позвони маме»'],
+    ['listen', 'Доступ к уведомлениям', 'читать уведомления вслух'],
     ['dnd', 'Режим «Не беспокоить»', 'тишина, режим сна'],
     ['write', 'Системные настройки', 'яркость'],
     ['notif', 'Уведомления', 'кнопка «Стоп» в шторке'],
@@ -371,12 +372,14 @@ function renderSettings() {
   ['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps'].forEach(k => $('#' + k).value = p[k]);
   $('#speakChip').classList.toggle('on', p.speak);
   $('#wakeChip').classList.toggle('on', !!p.wake);
+  $('#notifChip').classList.toggle('on', !!p.readNotifs);
   renderVoice(p);
   renderPerms(); if (renderModels()) pollModels();
 }
 $('#bLocal').onclick = () => { J.setPref('backend', 'local'); renderSettings(); };
 $('#bOllama').onclick = () => { J.setPref('backend', 'ollama'); renderSettings(); };
 $('#wakeChip').onclick = () => { J.setPref('wake', String(!$('#wakeChip').classList.contains('on'))); setTimeout(renderSettings, 300); };
+$('#notifChip').onclick = () => { J.setPref('readNotifs', String(!$('#notifChip').classList.contains('on'))); renderSettings(); };
 $('#speakChip').onclick = () => { J.setPref('speak', String(!$('#speakChip').classList.contains('on'))); renderSettings(); };
 ['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps'].forEach(k => $('#' + k).onchange = e => J.setPref(k, e.target.value));
 
