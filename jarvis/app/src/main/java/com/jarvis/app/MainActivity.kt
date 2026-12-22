@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private var recognizer: SpeechRecognizer? = null
     private var pageReady = false
     private var listenWhenReady = false
+    private var listenAt = 0L
+    private var listening = false          // one recognition at a time: a second tap stops it instead of crashing into ERROR_RECOGNIZER_BUSY
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,7 +77,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        recognizer?.destroy(); recognizer = null
+        runCatching { recognizer?.destroy() }; recognizer = null; listening = false
         WakeService.hold(false)
         Jarvis.listener = null
         super.onDestroy()
@@ -91,6 +93,11 @@ class MainActivity : Activity() {
     // ---------- voice ----------
 
     private fun listen() {
+        if (listening) {
+            if (android.os.SystemClock.elapsedRealtime() - listenAt < 15000) { runCatching { recognizer?.stopListening() }; return }
+            // the recognizer never answered: start over with a fresh one
+            listening = false; runCatching { recognizer?.destroy() }; recognizer = null
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC); return
         }
@@ -98,16 +105,26 @@ class MainActivity : Activity() {
             event("error", "text" to "На телефоне нет распознавания речи. Поставь «Google» или пиши текстом."); return
         }
         if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply { setRecognitionListener(listenerObj) }
+            recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(this).apply { setRecognitionListener(listenerObj) } }.getOrNull()
+                ?: run { event("error", "text" to "Не удалось включить распознавание речи. Пиши текстом."); return }
         }
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)   // offline if the Russian voice pack is installed
-        WakeService.hold(true)
-        recognizer?.startListening(i)
+        listening = true; listenAt = android.os.SystemClock.elapsedRealtime()
         event("listening", "on" to true)
+        // the wake-word listener holds the mic: let it step aside first, then start
+        val wasWaking = WakeService.running
+        WakeService.hold(true)
+        web.postDelayed({
+            if (!listening) return@postDelayed
+            runCatching { recognizer?.startListening(i) }.onFailure {
+                listening = false; WakeService.hold(false); event("listening", "on" to false)
+                event("hint", "text" to "Микрофон занят. Повтори через секунду.")
+            }
+        }, if (wasWaking) 300L else 0L)
     }
 
     private val listenerObj = object : RecognitionListener {
@@ -117,17 +134,24 @@ class MainActivity : Activity() {
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { event("listening", "on" to false) }
         override fun onError(error: Int) {
+            listening = false
             WakeService.hold(false)
             event("listening", "on" to false)
+            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
+                runCatching { recognizer?.destroy() }; recognizer = null   // a fresh one next time
+            }
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не расслышал."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Нет сети для распознавания. Скачай русский офлайн-пакет: Настройки Google → Голосовой ввод."
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону. Настройки Джарвиса → Разрешения → Микрофон."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Распознавание было занято. Нажми ещё раз."
+                SpeechRecognizer.ERROR_CLIENT -> "Остановлено."
                 else -> "Ошибка распознавания ($error)."
             }
             event("hint", "text" to msg)
         }
         override fun onResults(results: Bundle?) {
+            listening = false
             WakeService.hold(false)
             event("listening", "on" to false)
             val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
@@ -143,6 +167,8 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_MIC && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this) else listen()
+        } else if (requestCode == REQ_MIC) {
+            event("hint", "text" to "Без микрофона я понимаю только текст. Доступ: Настройки Джарвиса → Разрешения → Микрофон.")
         }
         event("perms")
     }
@@ -194,6 +220,13 @@ class MainActivity : Activity() {
         @JavascriptInterface fun actions(): String = org.json.JSONArray(Brain.ACTIONS.map {
             JSONObject().put("name", it.name).put("arg", it.arg).put("about", it.about) }).toString()
         @JavascriptInterface fun notes(): String = Jarvis.actions.notesJson().toString()
+        /** Instant commands by group plus the user's own, for «что ты умеешь». */
+        @JavascriptInterface fun help(): String {
+            val arr = org.json.JSONArray(Brain.HELP.map { (g, l) -> JSONObject().put("group", g).put("items", org.json.JSONArray(l)) })
+            val own = Jarvis.store.all().map { it.triggers.firstOrNull() ?: it.name }
+            if (own.isNotEmpty()) arr.put(JSONObject().put("group", "Свои команды").put("items", org.json.JSONArray(own)))
+            return arr.toString()
+        }
 
         @JavascriptInterface fun prefs(): String = Jarvis.prefs.toJson().toString()
         @JavascriptInterface fun setPref(key: String, value: String) {

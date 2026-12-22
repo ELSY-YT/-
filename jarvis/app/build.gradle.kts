@@ -12,8 +12,8 @@ android {
         applicationId = "com.jarvis.app"
         minSdk = 26
         targetSdk = 34          // 34, not 35: keeps the classic status bar instead of forced edge-to-edge
-        versionCode = 20
-        versionName = "3.7"
+        versionCode = 21
+        versionName = "3.8"
         ndk { abiFilters += listOf("arm64-v8a") }   // llama.cpp needs a 64-bit phone
         externalNativeBuild {
             cmake {
@@ -41,11 +41,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions { unitTests.isReturnDefaultValues = true }
     packaging {
         jniLibs { useLegacyPackaging = true }   // real .so files on disk: ggml loads CPU variants from nativeLibraryDir
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
 }
+
+// the instant-command tests run before every release build, so a broken rule never ships
+afterEvaluate { tasks.named("assembleRelease") { dependsOn("testReleaseUnitTest") } }
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
@@ -59,4 +63,7 @@ dependencies {
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.44")
     implementation("com.googlecode.libphonenumber:geocoder:3.44")
     implementation("com.googlecode.libphonenumber:carrier:2.44")
+    // JVM tests of the instant commands (not packed into the APK)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

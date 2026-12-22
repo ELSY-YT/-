@@ -47,14 +47,30 @@ object Jarvis {
         brain = Brain(store)
         actions = Actions(app, store) { say(it) }
         actions.research = { kind, v -> if (kind == "web") webAnswer(v) else recon(v) }
+        actions.onHelp = { emit("help") }
         hands = Hands({ llm() }, actions, { prefs.handsSteps }, { prefs.backend == "local" && "0.5B" in prefs.localModel })
         initTts()
         if (Build.VERSION.SDK_INT >= 26) {
             (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .createNotificationChannel(NotificationChannel(CH, "Джарвис работает", NotificationManager.IMPORTANCE_LOW))
         }
+        // low on memory: let go of the model (about 0.4-1 GB) instead of getting the whole app killed; it loads again on the next question
+        app.registerComponentCallbacks(object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE) releaseModel()
+            }
+            override fun onLowMemory() = releaseModel()
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+        })
         inited = true
         warm()
+    }
+
+    /** Frees the local model when the phone runs out of memory. Runs on the worker, so never in the middle of an answer. */
+    fun releaseModel() {
+        if (busy || !LlamaBridge.isLoaded) return
+        runCatching { worker.execute { if (!busy) runCatching { LlamaBridge.unload() } } }
     }
 
     /** Loads the local model in the background so the first answer does not wait for it. */
@@ -119,7 +135,8 @@ object Jarvis {
     }
 
     @Volatile private var lastSaid = ""
-    private val SHUT = setOf("замолчи", "хватит", "тихо", "помолчи", "не говори", "перестань говорить", "молчи")
+    private val SHUT = setOf("замолчи", "хватит", "тихо", "помолчи", "не говори", "перестань говорить", "молчи", "заткнись", "умолкни")
+    private val STOP = setOf("стоп", "остановись", "прекрати", "отставить", "стой", "хватит", "перестань")
     private val REPEAT = setOf("повтори", "повтори ещё раз", "повтори еще раз", "что ты сказал", "что ты сказала", "ещё раз", "еще раз", "не расслышал")
 
     fun say(raw: String) {
@@ -140,8 +157,10 @@ object Jarvis {
     fun handle(text: String, handsMode: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
-        val nq = Brain.norm(t).trim()
-        if (nq in SHUT) { runCatching { tts?.stop() }; emit("user", "text" to t); return }
+        // "Джарвис, хватит", "замолчи, пожалуйста" count too
+        val nq = runCatching { Brain.norm(brain.tidy(brain.clean(t))) }.getOrDefault(Brain.norm(t)).trim()
+        if (nq in STOP && busy) { emit("user", "text" to t); stop(); return }
+        if (nq in SHUT || (nq in STOP && speaking())) { runCatching { tts?.stop() }; emit("user", "text" to t); return }
         if (nq in REPEAT && !busy) {
             emit("user", "text" to t)
             if (lastSaid.isBlank()) say("Повторять пока нечего.") else {
@@ -150,8 +169,9 @@ object Jarvis {
             }
             return
         }
-        if (busy) { emit("error", "text" to "Я ещё выполняю прошлую задачу. Нажми «Стоп», если надо прервать."); return }
-        busy = true
+        // the mic button, the wake word and the text field can fire at once: only one task at a time
+        val free = synchronized(this) { if (busy) false else { busy = true; true } }
+        if (!free) { emit("error", "text" to "Я ещё выполняю прошлую задачу. Скажите «стоп» или нажмите «Стоп», если надо прервать."); return }
         emit("user", "text" to t)
         emit("busy", "on" to true)
         worker.execute {

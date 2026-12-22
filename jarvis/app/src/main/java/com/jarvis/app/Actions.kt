@@ -30,12 +30,25 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     @Volatile var stopped = false
     /** Set by Jarvis: (kind, value) -> result line. kind = "web" or "recon". */
     var research: ((String, String) -> String)? = null
+    /** Set by Jarvis: shows the list of instant commands on the screen. */
+    var onHelp: (() -> Unit)? = null
+    @Volatile private var lastAccessHint = 0L
 
     private fun start(i: Intent): Boolean = try {
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
     } catch (_: Exception) { false }
 
-    private fun needAccess(): String = "Нужен доступ «Джарвис» в Спец. возможностях (Настройки Джарвиса → Разрешения)."
+    /** A problem the user must hear about (not only see in the log): a missing permission, no app, no flash. */
+    private fun warn(msg: String): String { say(msg); return msg }
+
+    /** Screen buttons need the accessibility service; say so once and open the right settings page. */
+    private fun needAccess(): String {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAccessHint < 15000) return "нет доступа «Руки»"
+        lastAccessHint = now
+        start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        return warn("Для кнопок телефона включите Джарвиса в Спец. возможностях. Открыл эти настройки.")
+    }
 
     /** Runs steps in order; "run" expands user commands (up to 3 levels deep, so commands can't loop forever). */
     fun runAll(steps: List<Step>, log: (String) -> Unit, depth: Int = 0) {
@@ -85,6 +98,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "scroll" -> JarvisAccess.instance?.let { if (it.scroll(s.v)) "ок" else "не листается" } ?: needAccess()
         "wait" -> { SystemClock.sleep((s.v.toIntOrNull() ?: 1).coerceIn(0, 30) * 1000L); "ок" }
         "say" -> { say(s.v); "ок" }
+        "help" -> { onHelp?.invoke(); say(Brain.HELP_SAY); "список на экране" }
         else -> "неизвестное действие"
     }
 
@@ -96,7 +110,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "хром" to "chrome", "инстаграм" to "instagram", "инста" to "instagram", "спотифай" to "spotify",
         "дискорд" to "discord", "майнкрафт" to "minecraft", "бравл старс" to "brawl stars", "бравл" to "brawl stars",
         "стим" to "steam", "твич" to "twitch", "гугл" to "google", "плей маркет" to "play store", "плэй маркет" to "play store",
-        "камера" to "camera", "галерея" to "gallery", "фото" to "photos", "калькулятор" to "calculator", "часы" to "clock",
+        "камера" to "camera", "карта" to "maps", "яндекс" to "yandex", "браузер" to "browser", "плеер" to "player", "галерея" to "gallery", "фото" to "photos", "калькулятор" to "calculator", "часы" to "clock",
         "календарь" to "calendar", "почта" to "gmail", "карты" to "maps", "музыка" to "music", "заметки" to "notes",
         "настройки" to "settings", "контакты" to "contacts", "сообщения" to "messages", "телефон" to "phone",
     )
@@ -109,11 +123,21 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     private fun latin(s: String) = s.lowercase().map { TR[it] ?: it.toString() }.joinToString("").replace(Regex("[^a-z0-9]"), "")
 
     private fun openApp(name: String): String {
-        val n = name.lowercase().trim()
-        val want = ALIASES[n] ?: n
         val pm = ctx.packageManager
         val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .map { it to it.loadLabel(pm).toString() }
+        if (name.isBlank()) return "не понял, какое приложение"
+        // "открой камеру": Russian endings change, so also try the name form ("камера")
+        val n0 = name.lowercase().replace('ё', 'е').trim()
+        val tries = listOf(n0, Brain.deacc(n0)).distinct().map { n -> openAppPick(apps, n) }
+        val best = tries.filterNotNull().maxByOrNull { it.second }?.first
+            ?: return warn("Не нашёл приложение «$name».")
+        val i = pm.getLaunchIntentForPackage(best.first.activityInfo.packageName) ?: return warn("Приложение «${best.second}» не запускается.")
+        return if (start(i)) "открыл ${best.second}" else warn("Не удалось открыть «${best.second}».")
+    }
+
+    private fun openAppPick(apps: List<Pair<android.content.pm.ResolveInfo, String>>, n: String): Pair<Pair<android.content.pm.ResolveInfo, String>, Int>? {
+        val want = ALIASES[n] ?: n
         val w1 = want.lowercase(); val w2 = latin(want); val w3 = latin(n)
         fun score(label: String): Int {
             val l = label.lowercase(); val ll = latin(label)
@@ -127,20 +151,23 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
                 else -> 0
             }
         }
-        val best = apps.maxByOrNull { score(it.second) }?.takeIf { score(it.second) > 0 }
-            ?: return "не нашёл приложение «$name»"
-        val i = pm.getLaunchIntentForPackage(best.first.activityInfo.packageName) ?: return "не запускается"
-        return if (start(i)) "открыл ${best.second}" else "не удалось открыть"
+        val best = apps.maxByOrNull { score(it.second) } ?: return null
+        val sc = score(best.second)
+        return if (sc > 0) best to sc else null
     }
 
     // ---------- hardware ----------
 
     private fun torch(on: Boolean): String {
-        val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-            ?: return "нет вспышки"
-        cm.setTorchMode(id, on)
-        return if (on) "фонарик вкл" else "фонарик выкл"
+        val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return warn("Фонарик недоступен.")
+        return try {
+            val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                ?: return warn("На этом телефоне нет вспышки.")
+            cm.setTorchMode(id, on)
+            if (on) "фонарик вкл" else "фонарик выкл"
+        } catch (e: Exception) {
+            warn("Фонарик сейчас занят камерой. Закройте камеру и повторите.")
+        }
     }
 
     private fun volume(v: String): String {
@@ -160,7 +187,9 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
             }
             else -> {
                 val pct = (v.toIntOrNull() ?: return "не понял громкость").coerceIn(0, 100)
-                am.setStreamVolume(st, am.getStreamMaxVolume(st) * pct / 100, flags)
+                val max = am.getStreamMaxVolume(st)
+                // "минимальная громкость" must still be audible: at least one step unless 0 was asked
+                am.setStreamVolume(st, if (pct == 0) 0 else (max * pct / 100).coerceIn(1, max), flags)
             }
         }
         return "громкость: $v"
@@ -172,7 +201,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (!nm.isNotificationPolicyAccessGranted) {
             start(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            return "разреши Джарвису доступ к «Не беспокоить» и повтори"
+            return warn("Нужен доступ к режиму «Не беспокоить». Открыл настройки: включите Джарвиса и повторите.")
         }
         nm.setInterruptionFilter(if (on) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
         return if (on) "не беспокоить вкл" else "не беспокоить выкл"
@@ -191,10 +220,16 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     }
 
     private fun brightness(v: String): String {
-        val pct = (v.toIntOrNull() ?: return "не понял яркость").coerceIn(0, 100)
         if (!Settings.System.canWrite(ctx)) {
             start(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-            return "разреши Джарвису менять системные настройки и повтори"
+            return warn("Чтобы менять яркость, разрешите Джарвису изменять системные настройки. Открыл этот экран.")
+        }
+        val pct = when (v) {
+            "up", "down" -> {
+                val now = runCatching { Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128) * 100 / 255
+                (now + if (v == "up") 20 else -20).coerceIn(5, 100)
+            }
+            else -> (v.toIntOrNull() ?: return "не понял яркость").coerceIn(0, 100)
         }
         Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
         Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (pct * 255 / 100).coerceAtLeast(3))
@@ -218,7 +253,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val h = m.groupValues[1].toInt().coerceIn(0, 23); val mi = m.groupValues[2].toInt().coerceIn(0, 59)
         val ok = start(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
             .putExtra(AlarmClock.EXTRA_MINUTES, mi).putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис").putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-        return if (ok) "будильник %02d:%02d".format(h, mi) else "нет приложения часов"
+        return if (ok) "будильник %02d:%02d".format(h, mi) else warn("Не нашёл приложение часов для будильника.")
     }
 
     private fun clock(v: String): String {
@@ -227,16 +262,16 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
             "timers" -> "android.intent.action.SHOW_TIMERS" to "вот таймеры"
             else -> AlarmClock.ACTION_SHOW_ALARMS to "вот будильники"
         }
-        return if (start(Intent(act))) ok else "нет приложения часов"
+        return if (start(Intent(act))) ok else warn("Не нашёл приложение часов.")
     }
 
     private fun timer(v: String): String {
         val secs = v.endsWith("s")
-        val n = (Regex("\\d+").find(v)?.value?.toIntOrNull() ?: return "не понял время").coerceIn(1, if (secs) 3600 else 1440)
+        val n = (Regex("\\d+").find(v)?.value?.toIntOrNull() ?: return "не понял время").coerceIn(1, if (secs) 86400 else 1440)
         val min = n
         val ok = start(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, if (secs) n else n * 60)
             .putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис").putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-        return if (ok) (if (secs) "таймер на $n сек" else "таймер на $min мин") else "нет приложения часов"
+        return if (ok) (if (secs) "таймер на $n сек" else "таймер на $min мин") else warn("Не нашёл приложение часов для таймера.")
     }
 
     // ---------- web ----------
@@ -291,7 +326,10 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     private fun dial(who: String): String {
         val num = phoneOf(who)
         start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + (num ?: ""))))
-        return if (num != null) "набор открыт, нажми вызов" else "не нашёл «$who» в контактах (дай доступ к контактам в настройках Джарвиса)"
+        if (num != null) return "набор открыт, нажми вызов"
+        return if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
+            warn("Открыл набор номера. Чтобы звонить по имени, дайте доступ к контактам: Настройки Джарвиса → Разрешения.")
+        else warn("Не нашёл «$who» в контактах. Открыл набор номера.")
     }
 
     private fun sms(v: String): String {

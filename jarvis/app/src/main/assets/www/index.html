@@ -103,6 +103,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
       </div>
       <div class="row" style="justify-content:center;margin-bottom:10px">
         <span class="chip" id="handsChip">🖐 Сам на экране</span>
+        <span class="chip" id="helpChip">❔ Что я умею</span>
         <button class="btn r s" id="stopBtn" style="display:none">⏹ Стоп</button>
       </div>
       <div id="log"></div>
@@ -121,6 +122,11 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
       </div>
       <div id="editor"></div>
       <div id="cmds"></div>
+      <div class="card">
+        <h3>Мгновенные команды (без модели)</h3>
+        <div class="dim">Работают сразу и без интернета. Можно говорить своими словами: «пожалуйста», числа словами.</div>
+        <div id="helpList"></div>
+      </div>
       <div class="card">
         <h3>Что Джарвис умеет сам</h3>
         <div id="acts" class="dim"></div>
@@ -234,6 +240,26 @@ $('#msg').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
 $('#orb').onclick = () => { if ($('#orb').classList.contains('on')) J.stopListen(); else J.listen(); };
 $('#handsChip').onclick = () => { hands = !hands; $('#handsChip').classList.toggle('on', hands); };
 $('#stopBtn').onclick = () => J.stop();
+$('#helpChip').onclick = () => showHelp();
+
+// ---------- what I can do (no model) ----------
+function helpHtml() {
+  let g = []; try { g = JSON.parse(J.help()); } catch (e) {}
+  return g.map(x => '<label>' + esc(x.group) + '</label><div>' + x.items.map(i => '<span class="chip hc" data-say="' + esc(i) + '" style="margin:0 6px 6px 0">' + esc(i) + '</span>').join('') + '</div>').join('');
+}
+function bindHelp(root) {
+  root.querySelectorAll('.hc').forEach(c => c.onclick = () => {
+    const t = c.dataset.say.split(' / ')[0];
+    document.querySelector('nav button[data-t=chat]').click();
+    $('#msg').value = t; $('#msg').focus();
+  });
+}
+function showHelp() {
+  const d = document.createElement('div'); d.className = 'card';
+  d.innerHTML = '<h3>Что я умею без модели</h3><div class="dim">Нажми на пример, чтобы подставить его в строку.</div>' + helpHtml();
+  bindHelp(d);
+  $('#log').appendChild(d); d.scrollIntoView({block: 'start'});
+}
 
 window.onJ = function (s) {
   const e = JSON.parse(s);
@@ -251,6 +277,7 @@ window.onJ = function (s) {
       $('#st').textContent = e.on ? 'обработка' : 'онлайн'; break;
     case 'new_command': showNew(e.cmd); break;
     case 'commands': renderCmds(); break;
+    case 'help': showHelp(); break;
     case 'perms': if ($('#t-set').classList.contains('on')) renderPerms(); break;
   }
 };
@@ -284,6 +311,7 @@ function renderCmds() {
     del.onclick = () => { if (confirm('Удалить «' + c.name + '»?')) { J.deleteCommand(c.name); renderCmds(); } };
     $('#cmds').appendChild(d);
   });
+  $('#helpList').innerHTML = helpHtml(); bindHelp($('#helpList'));
   $('#acts').innerHTML = ACTS.map(a => '<div><b>' + esc(a.name) + '</b> — ' + esc(a.about) + (a.arg ? ' <i>(' + esc(a.arg) + ')</i>' : '') + '</div>').join('');
   const notes = JSON.parse(J.notes());
   $('#notes').innerHTML = notes.length ? notes.slice(-20).reverse().map(n => '<div>• ' + esc(n.text) + '</div>').join('') : 'Скажи «запиши купить хлеб».';

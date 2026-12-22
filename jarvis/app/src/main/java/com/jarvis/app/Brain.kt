@@ -192,6 +192,69 @@ class Brain(private val store: CommandStore) {
 
         fun clauses(text: String) = text.split(SPLIT).count { it.isNotBlank() }.coerceIn(1, 6)
 
+        // ---------- numbers said in words ----------
+        private val UNITS = mapOf("ноль" to 0, "нуль" to 0, "один" to 1, "одна" to 1, "одну" to 1, "одно" to 1, "одного" to 1, "одной" to 1,
+            "два" to 2, "две" to 2, "двух" to 2, "три" to 3, "трех" to 3, "четыре" to 4, "четырех" to 4, "пять" to 5, "пяти" to 5,
+            "шесть" to 6, "шести" to 6, "семь" to 7, "семи" to 7, "восемь" to 8, "восьми" to 8, "девять" to 9, "девяти" to 9,
+            "десять" to 10, "десяти" to 10, "одиннадцать" to 11, "двенадцать" to 12, "тринадцать" to 13, "четырнадцать" to 14,
+            "пятнадцать" to 15, "шестнадцать" to 16, "семнадцать" to 17, "восемнадцать" to 18, "девятнадцать" to 19)
+        private val TENS = mapOf("двадцать" to 20, "двадцати" to 20, "тридцать" to 30, "тридцати" to 30, "сорок" to 40, "сорока" to 40,
+            "пятьдесят" to 50, "пятидесяти" to 50, "шестьдесят" to 60, "семьдесят" to 70, "восемьдесят" to 80, "девяносто" to 90)
+        private val HUNDREDS = mapOf("сто" to 100, "ста" to 100, "двести" to 200, "триста" to 300, "четыреста" to 400, "пятьсот" to 500,
+            "шестьсот" to 600, "семьсот" to 700, "восемьсот" to 800, "девятьсот" to 900)
+
+        /** "таймер на пять минут" -> "таймер на 5 минут", "двадцать пять" -> "25", "семь тридцать" -> "7 30". Input is norm()-ed. */
+        fun numify(t: String): String {
+            val w = t.split(' ')
+            val out = ArrayList<String>()
+            var i = 0
+            while (i < w.size) {
+                var j = i; var total = 0; var cur = 0; var last = 1000; var any = false
+                while (j < w.size) {
+                    val x = w[j]
+                    val h = HUNDREDS[x]; val te = TENS[x]; val u = UNITS[x]
+                    when {
+                        x.startsWith("тысяч") && total == 0 && (any || j == i) -> { total = maxOf(cur, 1) * 1000; cur = 0; last = 1000 }
+                        h != null && cur == 0 && last >= 1000 -> { cur = h; last = 100 }
+                        te != null && last >= 100 -> { cur += te; last = 20 }
+                        u != null && (last >= 100 || (last == 20 && u in 1..9)) -> { cur += u; last = 1 }
+                        else -> break
+                    }
+                    any = true; j++
+                }
+                if (any) { out.add((total + cur).toString()); i = j } else { out.add(w[i]); i++ }
+            }
+            return out.joinToString(" ")
+        }
+
+        /** "камеру" -> "камера", "галерею" -> "галерея": the name form for finding an app. */
+        fun deacc(s: String): String = s.split(' ').joinToString(" ") { w ->
+            when {
+                w.length > 3 && w.endsWith("у") -> w.dropLast(1) + "а"
+                w.length > 3 && w.endsWith("ю") -> w.dropLast(1) + "я"
+                else -> w
+            }
+        }
+
+        /** Instant commands by group, for «что ты умеешь» and the Commands screen. They work without the model. */
+        val HELP: List<Pair<String, List<String>>> = listOf(
+            "Время и будильники" to listOf("который час", "какое сегодня число", "таймер на 5 минут", "таймер на полчаса", "таймер на 1 час 30 минут",
+                "будильник на 7:30", "разбуди меня в 7 утра", "отмени таймер", "покажи таймеры", "покажи будильники"),
+            "Звук и экран" to listOf("громкость 50", "громче / тише", "максимальная громкость", "выключи звук", "беззвучный режим",
+                "яркость 70", "ярче / темнее", "яркость на максимум", "включи фонарик", "включи не беспокоить"),
+            "Музыка" to listOf("пауза", "играй", "следующий трек", "предыдущий трек"),
+            "Приложения и связь" to listOf("открой ютуб", "открой сайт example.com", "загугли рецепт блинов", "позвони маме",
+                "настройки wifi", "настройки батареи", "сколько заряда"),
+            "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "скриншот", "заблокируй", "нажми Отправить", "введи привет"),
+            "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
+            "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
+                "случайное число от 1 до 10"),
+            "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь"),
+            "Разведка (нужен интернет)" to listOf("whois example.com", "проверь почту name@mail.ru", "поддомены example.com"),
+        )
+
+        const val HELP_SAY = "Без модели я умею: время, таймеры и будильники, звук, яркость, фонарик, музыку, приложения, звонки, заметки, уведомления и калькулятор. Полный список на экране."
+
         fun gbnfLit(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }
 
@@ -393,18 +456,27 @@ ${actionList()}${commandList()}"""
         return Plan(emptyList(), o.optString("say"), withName)
     }
 
-    /** Very regular phrases are handled by rules: instant and never wrong. */
-    /** Offline calculator: "сколько будет 12 умножить на 3", "посчитай 5 плюс 7 минус 2". No model. */
-    private fun calc(t: String): String? {
-        val m = Regex("^(?:сколько будет|посчитай|вычисли|сколько)\\s+(.+)$").find(t) ?: return null
-        var e = m.groupValues[1].replace(",", ".")
-        e = e.replace(" умножить на ", " * ").replace(" помножить на ", " * ").replace(" разделить на ", " / ")
-            .replace(" делить на ", " / ").replace(" плюс ", " + ").replace(" минус ", " - ").replace(" на ", " * ")
-        val tok = Regex("\\d+(?:\\.\\d+)?|[-+*/]").findAll(e).map { it.value }.toList()
-        if (tok.size < 3 || tok.size % 2 == 0 || e.replace(Regex("[\\d.+*/\\- ]"), "").isNotEmpty()) return null
+    // ---------- instant rules (no model) ----------
+
+    /** Offline calculator: "сколько будет 12 умножить на 3", "посчитай 5 плюс 7 минус 2", "2+2", "20 процентов от 300". No model. */
+    fun calc(raw: String): String? {
+        val low = raw.lowercase().replace('ё', 'е').trim().trimEnd('?', '!', '.', '=', ' ')
+        val m = Regex("^(?:скажи |подскажи )?(?:сколько будет|посчитай|вычисли|сосчитай|сколько)\\s+(.+)$").find(low) ?: return null
+        var e = " " + numify(m.groupValues[1].replace(Regex("(?<=\\d),(?=\\d)"), ".")) + " "
+        Regex("^\\s*(\\d+(?:\\.\\d+)?) процент\\p{L}* от (\\d+(?:\\.\\d+)?)\\s*$").find(e)?.let { p ->
+            return fmt(p.groupValues[1].toDouble() * p.groupValues[2].toDouble() / 100)
+        }
+        e = e.replace(Regex(" (?:умножить|помножить|умноженное|умножь) на "), " * ")
+            .replace(Regex(" (?:разделить|делить|поделить|деленное|поделенное|раздели) на "), " / ")
+            .replace(" плюс ", " + ").replace(" минус ", " - ").replace(" на ", " * ")
+            .replace(Regex("(?<=\\d)\\s*[xх×]\\s*(?=\\d)"), " * ").replace('÷', '/').replace(':', '/')
+        if (e.replace(Regex("[\\d.+*/\\- ]"), "").isNotEmpty()) return null
+        val tok = Regex("\\d+(?:\\.\\d+)?|[-+*/]").findAll(e).map { it.value }.toMutableList()
+        if (tok.size >= 2 && tok[0] == "-" && tok[1].first().isDigit()) { tok.removeAt(0); tok[0] = "-" + tok[0] }
+        if (tok.size < 3 || tok.size % 2 == 0) return null
         val nums = ArrayList<Double>(); val ops = ArrayList<String>()
         for ((i, x) in tok.withIndex()) {
-            if (i % 2 == 0) nums.add(x.toDoubleOrNull() ?: return null) else ops.add(x)
+            if (i % 2 == 0) nums.add(x.toDoubleOrNull() ?: return null) else if (x in setOf("+", "-", "*", "/")) ops.add(x) else return null
         }
         var i = 0
         while (i < ops.size) {
@@ -416,23 +488,78 @@ ${actionList()}${commandList()}"""
         }
         var r = nums[0]
         for (j in ops.indices) r = if (ops[j] == "+") r + nums[j + 1] else r - nums[j + 1]
-        val txt = if (r == Math.floor(r) && Math.abs(r) < 1e12) r.toLong().toString()
-            else String.format(java.util.Locale.US, "%.4f", r).trimEnd('0').trimEnd('.').replace('.', ',')
-        return txt
+        return fmt(r)
+    }
+
+    private fun fmt(r: Double): String = when {
+        r.isNaN() || r.isInfinite() -> "Слишком большое число."
+        r == Math.floor(r) && Math.abs(r) < 1e15 -> r.toLong().toString()
+        else -> String.format(java.util.Locale.US, "%.4f", r).trimEnd('0').trimEnd('.').replace('.', ',')
     }
 
     private val POLITE = Regex("(?iu)(^|[\\s,])(пожалуйста|будь добр|будь добра|плиз|пж)(?=$|[\\s,.!?])")
-    private val LEAD = Regex("(?iu)^(?:(?:ну|а|и|эй|слушай|так|окей|ок)[, ]+)+")
-    private val ASK = Regex("(?iu)^(?:скажи|подскажи|расскажи)[, ]+(?:мне[, ]+)?(?=который час|сколько времени|сколько сейчас времени|какое сегодня число|какой сегодня день|какая сегодня дата|какая дата|какой день недели|сколько заряда|какой заряд)")
+    private val LEAD = Regex("(?iu)^(?:(?:ну|а|и|эй|слушай|так|окей|ок|джарвис)[, ]+)+")
+    private val ASK = Regex("(?iu)^(?:скажи|подскажи)[, ]+(?:мне[, ]+)?(?=который час|сколько времени|сколько сейчас времени|сколько время|время|какое сегодня число|какое число|какой сегодня день|какая сегодня дата|какая дата|дату|какой день недели|сколько заряда|какой заряд|заряд|сколько будет)")
 
     /** Drops filler ("пожалуйста", "ну", "скажи который час") so instant rules still match polite phrasing. */
-    private fun tidy(c: String): String {
+    fun tidy(c: String): String {
         var x = c.trim().replace(POLITE, " ").replace(Regex("\\s+"), " ").trim(' ', ',', '.', '!', '?')
         x = x.replace(LEAD, "").replace(ASK, "").trim()
         return if (x.isEmpty()) c else x
     }
 
-    fun rule(clause0: String): Step? {
+    private val R_TIME = Regex("^(?:который час(?: сейчас)?|сколько (?:сейчас )?(?:времени|время)|время|час|текущее время|сколько на часах|время сейчас|сейчас время)$")
+    private val R_DATE = Regex("^(?:какой (?:сегодня )?день(?: недели)?(?: сегодня)?|какое (?:сегодня )?число(?: сегодня)?|сегодня какое число|какая (?:сегодня )?дата|дата|дату|число|сегодня|день недели)$")
+    private val R_HELP = Regex("^(?:что ты умеешь(?: делать)?|что умеешь|что ты можешь|что можешь|помощь|справка|помоги|хелп|help|команды|список команд|какие (?:есть |у тебя |у тебя есть )?команды|твои команды|мои команды|покажи команды)$")
+    private val APP_BLOCK = Regex("фонар|свет|звук|музык|не беспокоить|сайт|настройк|wifi|wi fi|вайфай|вай фай|блютуз|bluetooth|яркост|режим|таймер|будильник|песн|трек|вибрац|интернет|геолок|gps|громк|беззвуч|уведомлен")
+
+    /** Volume or brightness to the edge: "максимальная громкость", "яркость на минимум", "сделай звук на полную". */
+    private fun extreme(t: String, noun: String): String? {
+        val m = Regex("^(?:сделай |поставь |включи |установи )?(?:(?:на )?(максимал\\p{L}*|минимал\\p{L}*|полн\\p{L}*) (?:$noun)|(?:$noun)(?: экрана)? (?:на )?(максимум|минимум|максимал\\p{L}*|минимал\\p{L}*|полн\\p{L}*|всю))$").find(t) ?: return null
+        val w = m.groupValues[1].ifEmpty { m.groupValues[2] }
+        return if (w.startsWith("мин")) "min" else "max"
+    }
+
+    /** "5 минут", "полчаса", "1 час 30 минут", "90 секунд", "минуту" -> minutes ("5") or seconds ("90s"). */
+    fun timerArg(tn: String): String? {
+        val m = Regex("^(?:поставь |заведи |запусти |включи |установи |сделай )?(?:таймер|засеки)(?: на)? (.+)$").find(tn) ?: return null
+        val r = m.groupValues[1].replace(Regex("полтор\\p{L}* час\\p{L}*"), "90 минут").replace(Regex("полтор\\p{L}* минут\\p{L}*"), "90 секунд")
+            .replace(Regex("пол ?часа"), "30 минут").replace(Regex("пол ?минуты"), "30 секунд")
+        var total = 0L; var num: Long? = null; var unitSeen = 0L
+        for (w in r.split(' ')) {
+            when {
+                w.isEmpty() || w == "и" -> {}
+                w.all { it.isDigit() } -> { if (num != null || w.length > 5) return null; num = w.toLong() }
+                w.startsWith("час") || w == "ч" -> { total += (num ?: 1) * 3600; num = null; unitSeen = 3600 }
+                w.startsWith("мин") || w == "м" -> { total += (num ?: 1) * 60; num = null; unitSeen = 60 }
+                w.startsWith("сек") || w == "с" -> { total += num ?: 1; num = null; unitSeen = 1 }
+                else -> return null
+            }
+        }
+        // a bare number: minutes; "1 час 30" -> 30 minutes, "2 минуты 30" -> 30 seconds
+        num?.let { total += it * when (unitSeen) { 0L -> 60L; 3600L -> 60L; else -> 1L } }
+        if (total <= 0) return null
+        return if (total % 60 == 0L) (total / 60).coerceAtMost(1440).toString() else total.coerceAtMost(86400).toString() + "s"
+    }
+
+    /** "будильник на 7 30", "разбуди меня в 7 утра", "будильник на 9 вечера", "будильник на 7 часов 15 минут". */
+    fun alarmArg(tn: String): String? {
+        val m = Regex("^(?:поставь |заведи |включи |установи )?(?:будильник|разбуди меня|разбуди)(?: завтра)?(?: на| в)? (\\d{1,2})(?: (\\d{2}))?(?: час\\p{L}*| ч)?(?: (\\d{1,2})(?: минут\\p{L}*| мин)?)?(?: (утра|дня|вечера|ночи))?(?: завтра)?$").find(tn) ?: return null
+        var h = m.groupValues[1].toInt()
+        val mi = (m.groupValues[2].ifEmpty { m.groupValues[3] }).ifEmpty { "0" }.toInt()
+        when (m.groupValues[4]) {
+            "вечера" -> if (h in 1..11) h += 12
+            "дня" -> if (h in 1..6) h += 12
+            "ночи" -> if (h == 12) h = 0
+            "утра" -> if (h == 12) h = 0
+        }
+        if (h > 23 || mi > 59) return null
+        return "%02d:%02d".format(h, mi)
+    }
+
+    fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
+
+    private fun ruleCore(clause0: String): Step? {
         val clause = tidy(clause0)
         if (isRecon(clause)) reconTarget(clause)?.let { target ->
             val lc = clause.lowercase()
@@ -449,99 +576,119 @@ ${actionList()}${commandList()}"""
             return Step("recon", "$mode $target")
         }
         val t = norm(clause)
+        if (t.isEmpty()) return null
+        val tn = numify(t)          // "пять минут" -> "5 минут", only for the number rules below
+        val raw = clause.trim()
+        if (R_HELP.matches(t)) return Step("help", "")
         Regex("^(?:нажми|тапни|кликни|ткни)(?: на)?(?: кнопку)? (.+)$").find(t)?.let { return Step("tap", it.groupValues[1]) }
-        Regex("^(?:напечатай|введи|впиши) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("type", it.groupValues[1]) }
-        Regex("^(?:скажи|произнеси) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("say", it.groupValues[1]) }
-        Regex("^(?:позвони|набери|вызови)(?: на номер)? (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("dial", it.groupValues[1].trim()) }
-        Regex("^(?:запиши заметку|добавь заметку|заметка|запомни)[:,]? (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("note", it.groupValues[1].trim()) }
-        Regex("^(?:загугли|погугли|найди в браузере|поищи в браузере) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("browser_search", it.groupValues[1].trim()) }
-        Regex("^открой сайт (\\S+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("open_url", it.groupValues[1].trim()) }
-        calc(t)?.let { return Step("say", it) }
+        Regex("^(?:напечатай|введи|впиши) (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("type", it.groupValues[1]) }
+        Regex("^(?:скажи|произнеси) (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
+            val rest = m.groupValues[1]
+            // "скажи время", "скажи сколько будет 2 плюс 2": the question, not the words
+            calc(rest)?.let { return Step("say", it) }
+            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs") }?.let { return it }
+            return Step("say", rest)
+        }
+        Regex("^(?:позвони|набери|вызови)(?: на)?(?: номер)? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("dial", it.groupValues[1].trim()) }
+        Regex("^(?:запиши заметку|добавь заметку|сделай заметку|создай заметку|запиши в заметки|заметка|запомни|запиши)[:,]? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
+            val n = m.groupValues[1].trim()
+            if (norm(n) !in setOf("видео", "экран", "звук", "голос", "заметку")) return Step("note", n)
+        }
+        Regex("^(?:загугли|погугли|найди в браузере|поищи в браузере|найди в гугле|поищи в гугле|найди в яндексе) (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("browser_search", it.groupValues[1].trim()) }
+        val dotted = raw.replace(Regex("\\s+точка\\s+", RegexOption.IGNORE_CASE), ".")
+        Regex("^(?:открой|зайди на|перейди на)(?: сайт)? ((?:https?://)?[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+(?:/\\S*)?)$", RegexOption.IGNORE_CASE).find(dotted)?.let { return Step("open_url", it.groupValues[1].trim()) }
+        Regex("^открой сайт (.+)$", RegexOption.IGNORE_CASE).find(dotted)?.let { return Step("browser_search", it.groupValues[1].trim()) }
+        calc(clause)?.let { return Step("say", it) }
+        timerArg(tn)?.let { return Step("timer", it) }
+        alarmArg(tn)?.let { return Step("alarm", it) }
+        extreme(t, "громкость|звук")?.let { return Step("volume", if (it == "max") "100" else "5") }
+        extreme(t, "яркость")?.let { return Step("brightness", if (it == "max") "100" else "5") }
+        Regex("^(?:сделай |поставь |установи )?(?:громкость|звук)(?: на)? (\\d{1,3})(?: процент\\p{L}*)?$").find(tn)?.let {
+            return Step("volume", it.groupValues[1].toInt().coerceIn(0, 100).toString()) }
+        Regex("^(?:сделай |поставь |установи )?яркость(?: экрана)?(?: на)? (\\d{1,3})(?: процент\\p{L}*)?$").find(tn)?.let {
+            return Step("brightness", it.groupValues[1].toInt().coerceIn(0, 100).toString()) }
+        Regex("^(?:сделай |поставь )?(?:громкость|звук) (?:на )?(?:половину|наполовину)$").find(t)?.let { return Step("volume", "50") }
+        Regex("^(?:сделай |поставь )?яркость (?:на )?(?:половину|наполовину)$").find(t)?.let { return Step("brightness", "50") }
+        Regex("^(?:случайное|рандомное|любое) число$|^(?:назови |загадай |скажи |дай |выбери )?(?:случайное|рандомное|любое) число(?: от (\\d{1,9}))?(?: до (\\d{1,9}))?$").find(tn)?.let { m ->
+            var x = m.groupValues[1].toLongOrNull() ?: 1L; var y = m.groupValues[2].toLongOrNull() ?: 100L
+            if (y < x) { val s = x; x = y; y = s }
+            return Step("say", kotlin.random.Random.nextLong(x, y + 1).toString())
+        }
         return when {
-            Regex("^(включи|вруби) (фонарик|фонарь|свет)$").matches(t) -> Step("flashlight", "on")
-            Regex("^(выключи|выруби) (фонарик|фонарь|свет)$").matches(t) -> Step("flashlight", "off")
-            Regex("^(выключи звук|без звука|отключи звук)$").matches(t) -> Step("volume", "mute")
-            Regex("^(включи звук|верни звук)$").matches(t) -> Step("volume", "unmute")
-            Regex("^(назад|вернись назад|шаг назад)$").matches(t) -> Step("screen", "back")
-            Regex("^(домой|на главный экран|вернись на главный экран|рабочий стол)$").matches(t) -> Step("screen", "home")
-            Regex("^(заблокируй|заблокируй телефон|заблокируй экран)$").matches(t) -> Step("screen", "lock")
-            Regex("^(сделай )?скриншот$").matches(t) -> Step("screen", "screenshot")
-            Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (\\d{1,3}) ?(?:мин\\p{L}*|м)?$").find(t) != null ->
-                Step("timer", Regex("(\\d+)").find(t)!!.value)
-            Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (\\d{1,4}) ?(сек\\p{L}*|с)$").find(t)?.let { m ->
-                return Step("timer", (m.groupValues[1].toInt() * 1).toString() + "s") } != null -> null
-            Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (?:(\\d{1,2}) )?час\\p{L}*$").find(t)?.let { m ->
-                return Step("timer", ((m.groupValues[1].toIntOrNull() ?: 1) * 60).toString()) } != null -> null
-            Regex("^(какой сегодня день|какое сегодня число|какая сегодня дата|какой день недели|какой сегодня день недели|какая дата)$").matches(t) -> Step("time", "date")
-            Regex("^(?:поставь |заведи |разбуди меня )?(?:будильник )?(?:на |в )(\\d{1,2})[: ](\\d{2})$").find(t)?.let { m ->
-                if (("будильник" in t || "разбуди" in t) && m.groupValues[1].toInt() < 24 && m.groupValues[2].toInt() < 60)
-                    return Step("alarm", m.groupValues[1] + ":" + m.groupValues[2]) else null } != null -> null
-            Regex("^(?:поставь |заведи )?будильник(?: на| в) (\\d{1,2}) ?(?:час\\p{L}*|ч)?$").find(t)?.let { m ->
-                if (m.groupValues[1].toInt() < 24) return Step("alarm", m.groupValues[1] + ":00") else null } != null -> null
-            Regex("^(?:сделай |поставь )?(?:громкость|звук)(?: на)? (\\d{1,3})(?: процентов| %)?$").find(t) != null ->
-                Step("volume", Regex("(\\d+)").find(t)!!.value.toInt().coerceIn(0, 100).toString())
-            Regex("^(?:включи |поставь )?(?:на )?(?:максимальн\\p{L}* |максимум )(?:громкость|звук)$|^(?:громкость|звук) (?:на )?(?:максимум|максимальн\\p{L}*|полную)$").matches(t) -> Step("volume", "100")
-            Regex("^(?:включи |поставь )?(?:минимальн\\p{L}* )(?:громкость|звук)$|^(?:громкость|звук) (?:на )?(?:минимум|минимальн\\p{L}*)$").matches(t) -> Step("volume", "5")
-            Regex("^(?:яркость|сделай яркость|поставь яркость)(?: на)? (?:максимум|максимальную|полную)$|^максимальная яркость$").matches(t) -> Step("brightness", "100")
-            Regex("^(?:яркость|сделай яркость|поставь яркость)(?: на)? (?:минимум|минимальную)$|^минимальная яркость$").matches(t) -> Step("brightness", "5")
-            Regex("^(фонарик|фонарь)$").matches(t) -> Step("flashlight", "on")
-            Regex("^(время|который час сейчас|час)$").matches(t) -> Step("time", "")
-            Regex("^(дата|число|сегодня|день недели|какой день|какой сегодня)$").matches(t) -> Step("time", "date")
-            Regex("^(увеличь|добавь|подними) (?:громкость|звук)$").matches(t) -> Step("volume", "up")
-            Regex("^(уменьши|снизь|опусти) (?:громкость|звук)$").matches(t) -> Step("volume", "down")
-            Regex("^(погромче|громче|сделай громче|прибавь звук|прибавь громкость)$").matches(t) -> Step("volume", "up")
-            Regex("^(потише|тише|сделай тише|убавь звук|убавь громкость)$").matches(t) -> Step("volume", "down")
-            Regex("^(?:сделай |поставь )?яркость(?: на)? (\\d{1,3})(?: процентов| %)?$").find(t) != null ->
-                Step("brightness", Regex("(\\d+)").find(t)!!.value.toInt().coerceIn(0, 100).toString())
-            Regex("^(пауза|поставь на паузу|останови музыку|выключи музыку)$").matches(t) -> Step("media", "pause")
-            Regex("^(играй|продолжи|продолжай|включи музыку)$").matches(t) -> Step("media", "play")
-            Regex("^(следующий трек|следующая песня|дальше|следующий|переключи трек)$").matches(t) -> Step("media", "next")
-            Regex("^(предыдущий трек|предыдущая песня|прошлый трек|предыдущий)$").matches(t) -> Step("media", "prev")
-            Regex("^(включи|вруби) (не беспокоить|режим не беспокоить)$").matches(t) -> Step("dnd", "on")
-            Regex("^(выключи|выруби) (не беспокоить|режим не беспокоить)$").matches(t) -> Step("dnd", "off")
-            Regex("^(?:открой |покажи )?настройки ?(wifi|вайфай|вай фай|bluetooth|блютуз|звука?|экрана|батареи|геолокации|приложений)?$").find(t)?.let { m ->
+            Regex("^(?:включи|вруби|зажги) (?:фонарик|фонарь|свет)$|^(?:фонарик|фонарь)(?: включи)?$").matches(t) -> Step("flashlight", "on")
+            Regex("^(?:выключи|выруби|погаси|отключи|убери) (?:фонарик|фонарь|свет)$|^(?:фонарик|фонарь) выключи$").matches(t) -> Step("flashlight", "off")
+            Regex("^(?:выключи звук|без звука|отключи звук|убери звук)$").matches(t) -> Step("volume", "mute")
+            Regex("^(?:включи звук|верни звук)$").matches(t) -> Step("volume", "unmute")
+            Regex("^(?:включи |поставь )?(?:на )?(?:беззвучный|бесшумный)(?: режим)?$|^(?:включи )?(?:вибрацию|режим вибрации)$|^поставь на вибрацию$").matches(t) -> Step("volume", "mute")
+            Regex("^(?:выключи|отключи|убери) (?:беззвучный|бесшумный)(?: режим)?$|^(?:включи )?(?:обычный|звуковой) режим$").matches(t) -> Step("volume", "unmute")
+            Regex("^(?:назад|вернись назад|шаг назад|вернись)$").matches(t) -> Step("screen", "back")
+            Regex("^(?:домой|на главный экран|вернись на главный экран|выйди на главный экран|главный экран|рабочий стол|на рабочий стол|сверни все|сверни)$").matches(t) -> Step("screen", "home")
+            Regex("^(?:заблокируй|заблокируй телефон|заблокируй экран|выключи экран|блокировка)$").matches(t) -> Step("screen", "lock")
+            Regex("^(?:сделай )?(?:скриншот|снимок экрана)$|^заскринь$").matches(t) -> Step("screen", "screenshot")
+            R_TIME.matches(t) -> Step("time", "")
+            R_DATE.matches(t) -> Step("time", "date")
+            Regex("^(?:увеличь|добавь|подними|повысь|прибавь) (?:громкость|звук)$|^(?:сделай |еще |чуть )?(?:по)?громче(?: еще)?$|^(?:сделай )?(?:звук|музыку) (?:по)?громче$|^прибавь$").matches(t) -> Step("volume", "up")
+            Regex("^(?:уменьши|снизь|опусти|понизь|убавь) (?:громкость|звук)$|^(?:сделай |еще |чуть )?(?:по)?тише(?: еще)?$|^(?:сделай )?(?:звук|музыку) (?:по)?тише$|^убавь$").matches(t) -> Step("volume", "down")
+            Regex("^(?:увеличь|добавь|подними|повысь|прибавь) яркост\\p{L}*$|^(?:сделай )?(?:экран )?(?:по)?ярче$").matches(t) -> Step("brightness", "up")
+            Regex("^(?:уменьши|снизь|понизь|убавь) яркост\\p{L}*$|^(?:сделай )?(?:экран )?(?:по)?темнее$").matches(t) -> Step("brightness", "down")
+            Regex("^(?:пауза|на паузу|поставь на паузу|останови музыку|выключи музыку|стоп|стоп музыка)$").matches(t) -> Step("media", "pause")
+            Regex("^(?:играй|продолжи|продолжай|продолжи музыку|включи музыку|вруби музыку|сними с паузы|воспроизведи)$").matches(t) -> Step("media", "play")
+            Regex("^(?:следующий трек|следующая песня|следующую песню|следующий|следующая|следующую|дальше|переключи трек|переключи песню|включи следующую(?: песню)?)$").matches(t) -> Step("media", "next")
+            Regex("^(?:предыдущий трек|предыдущая песня|предыдущую песню|прошлый трек|прошлую песню|предыдущий|предыдущая|предыдущую|верни трек|включи предыдущую(?: песню)?)$").matches(t) -> Step("media", "prev")
+            Regex("^(?:(?:включи|вруби|поставь) )?(?:режим )?не беспокоить$").matches(t) -> Step("dnd", "on")
+            Regex("^(?:выключи|выруби|отключи|убери) (?:режим )?не беспокоить$").matches(t) -> Step("dnd", "off")
+            Regex("^(?:открой |покажи |зайди в )?настройки(?: (wifi|wi fi|вайфай|вай фай|bluetooth|блютуз|звука?|экрана|дисплея|батареи|аккумулятора|геолокации|местоположения|gps|приложений))?$").find(t)?.let { m ->
                 val k = when (m.groupValues[1]) {
-                    "wifi", "вайфай", "вай фай" -> "wifi"; "bluetooth", "блютуз" -> "bluetooth"
-                    "звук", "звука" -> "sound"; "экрана" -> "display"; "батареи" -> "battery"
-                    "геолокации" -> "location"; "приложений" -> "apps"; else -> "all" }
+                    "wifi", "wi fi", "вайфай", "вай фай" -> "wifi"; "bluetooth", "блютуз" -> "bluetooth"
+                    "звук", "звука" -> "sound"; "экрана", "дисплея" -> "display"; "батареи", "аккумулятора" -> "battery"
+                    "геолокации", "местоположения", "gps" -> "location"; "приложений" -> "apps"; else -> "all" }
                 return Step("settings", k) } != null -> null
-            Regex("^(?:открой |покажи )?(?:настройки )?(wifi|вайфай|вай фай|bluetooth|блютуз)$").find(t)?.let { m ->
-                return Step("settings", if (m.groupValues[1] in setOf("bluetooth", "блютуз")) "bluetooth" else "wifi") } != null -> null
-            Regex("^(подбрось монетку|брось монетку|орёл или решка|орел или решка)$").matches(t) ->
-                Step("say", if (java.util.Random().nextBoolean()) "Орёл, сэр." else "Решка, сэр.")
-            Regex("^(брось кубик|кинь кубик|подбрось кубик)$").matches(t) ->
-                Step("say", (java.util.Random().nextInt(6) + 1).toString())
-            Regex("^случайное число от (\\d{1,6}) до (\\d{1,6})$").find(t)?.let { m ->
-                val x = m.groupValues[1].toInt(); val y = m.groupValues[2].toInt()
-                if (y >= x) return Step("say", (x + java.util.Random().nextInt(y - x + 1)).toString()) else null } != null -> null
-            Regex("^(отмени|останови|выключи|сбрось|удали) (?:мой |этот )?таймер$").matches(t) -> Step("clock", "cancel_timer")
-            Regex("^(?:покажи |открой )?(?:мои )?таймеры$").matches(t) -> Step("clock", "timers")
-            Regex("^(?:покажи |открой )?(?:мои )?будильники$").matches(t) -> Step("clock", "alarms")
-            Regex("^(недавние|последние приложения|покажи недавние)$").matches(t) -> Step("screen", "recents")
-            Regex("^(шторка|открой шторку|покажи уведомления)$").matches(t) -> Step("screen", "notifications")
-            Regex("^(прочитай уведомления|что в уведомлениях|что нового|что там пришло|есть уведомления)$").matches(t) -> Step("read_notifs", "")
-            Regex("^(очисти уведомления|убери уведомления|смахни уведомления)$").matches(t) -> Step("clear_notifs", "")
-            Regex("^(прочитай заметки|мои заметки|что в заметках)$").matches(t) -> Step("read_notes", "")
+            Regex("^(?:открой |покажи |включи |выключи |отключи |вруби )?(?:настройки )?(wifi|wi fi|вайфай|вай фай|bluetooth|блютуз|геолокацию|gps)$").find(t)?.let { m ->
+                return Step("settings", when (m.groupValues[1]) { "bluetooth", "блютуз" -> "bluetooth"; "геолокацию", "gps" -> "location"; else -> "wifi" }) } != null -> null
+            Regex("^(?:подбрось монетку|брось монетку|кинь монетку|монетка|орел или решка)$").matches(t) ->
+                Step("say", if (kotlin.random.Random.nextBoolean()) "Орёл." else "Решка.")
+            Regex("^(?:брось кубик|кинь кубик|подбрось кубик|брось кости|кубик)$").matches(t) ->
+                Step("say", "Выпало " + (kotlin.random.Random.nextInt(6) + 1) + ".")
+            Regex("^(?:отмени|останови|выключи|сбрось|удали|убери) (?:мой |этот |все )?таймеры?$").matches(t) -> Step("clock", "cancel_timer")
+            Regex("^(?:покажи |открой )?(?:мои )?таймеры?$").matches(t) -> Step("clock", "timers")
+            Regex("^(?:покажи |открой )?(?:мои )?будильники?$|^(?:отмени|выключи|убери|удали) (?:мой |этот |все )?будильники?$").matches(t) -> Step("clock", "alarms")
+            Regex("^(?:недавние(?: приложения)?|последние приложения|покажи недавние)$").matches(t) -> Step("screen", "recents")
+            Regex("^(?:шторка|открой шторку|опусти шторку|покажи уведомления)$").matches(t) -> Step("screen", "notifications")
+            Regex("^(?:прочитай уведомления|прочитай мои уведомления|что в уведомлениях|что нового|что там пришло|есть уведомления|какие уведомления)$").matches(t) -> Step("read_notifs", "")
+            Regex("^(?:очисти уведомления|убери уведомления|смахни уведомления|удали уведомления)$").matches(t) -> Step("clear_notifs", "")
+            Regex("^(?:прочитай заметки|прочитай мои заметки|мои заметки|что в заметках|что я записал|что я записала)$").matches(t) -> Step("read_notes", "")
             Regex("^(?:открой|запусти|включи) (?:приложение )?([\\p{L}0-9 ]{2,30})$").find(t)?.let { m ->
                 val n = m.groupValues[1]
-                if (n.split(' ').size <= 3 && !Regex("фонар|свет|звук|музык|не беспокоить|сайт|настройк|wifi|вайфай|блютуз|bluetooth|яркост|режим").containsMatchIn(n)) return Step("open_app", n) else null } != null -> null
-            Regex(".*(заряд|батаре).*").matches(t) && t.split(' ').size <= 5 -> Step("battery", "")
-            Regex("^(который час|сколько времени|сколько сейчас времени|какое сегодня число)$").matches(t) -> Step("time", "")
+                if (n.split(' ').size <= 3 && !APP_BLOCK.containsMatchIn(n)) return Step("open_app", n) else null } != null -> null
+            Regex("заряд|батаре|аккумулятор").containsMatchIn(t) && t.split(' ').size <= 5 &&
+                !Regex("включи|выключи|открой|настройк|режим|эконом|поставь|зарядк|сбереж").containsMatchIn(t) -> Step("battery", "")
             else -> null
         }
     }
 
     private val FREE_TEXT = setOf("sms", "note", "type", "say", "web_search", "browser_search", "recon")
 
-    /** Splits "открой ютуб и сделай громче" into parts; free-text actions keep the rest ("напиши Саше: привет, как дела"). */
+    /**
+     * Splits "открой ютуб и сделай громче" into parts. A free-text action keeps the rest of the phrase as it was said
+     * ("напиши Саше: привет и как дела"), unless the part is an instant command ("скажи время и включи фонарик").
+     */
     fun split(text: String): List<String> {
-        val parts = text.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
         val out = mutableListOf<String>()
-        var i = 0
-        while (i < parts.size) {
-            val p = parts[i]
-            if (hinted(p).any { it in FREE_TEXT } && i < parts.size - 1) { out.add(parts.subList(i, parts.size).joinToString(", ")); break }
-            out.add(p); i++
+        var pos = 0
+        val cuts = SPLIT.findAll(text).toList()
+        for (k in 0..cuts.size) {
+            val m = cuts.getOrNull(k)
+            val end = m?.range?.first ?: text.length
+            val p = text.substring(pos, end).trim()
+            if (p.isNotEmpty()) {
+                val rest = if (m != null) text.substring(m.range.last + 1).trim() else ""
+                val r = rule(p)
+                if (rest.isNotEmpty() && hinted(p).any { it in FREE_TEXT } && (r == null || r.a in FREE_TEXT) && !(r?.a == "say" && calc(p) != null)) {
+                    out.add(text.substring(pos).trim()); break
+                }
+                out.add(p)
+            }
+            pos = m?.let { it.range.last + 1 } ?: text.length
         }
         return out.take(6)
     }
@@ -557,7 +704,8 @@ ${actionList()}${commandList()}"""
             store.remove(c.name)
             return Plan(emptyList(), "Команда «${c.name}» удалена.")
         }
-        if (isCreate(text)) return parseCreate(llm(promptCreate(text), grammarCreate(text)))
+        if (isCreate(text)) return runCatching { parseCreate(llm(promptCreate(text), grammarCreate(text))) }
+            .getOrElse { if (it is IllegalStateException) throw it else Plan(emptyList(), "Не понял, из каких действий собрать команду.") }
         match(text)?.let { return Plan(listOf(Step("run", it.name)), "", matched = it.name) }
 
         // one small decision per part: a 0.5b model gets single steps right far more often than whole chains
@@ -566,7 +714,9 @@ ${actionList()}${commandList()}"""
         for (part in split(text)) {
             match(part)?.let { steps.add(Step("run", it.name)); continue }
             rule(part)?.let { steps.add(it); continue }
-            val p = parseDo(llm(promptDo(part), grammarDo(part, 1)))
+            // a broken or cut-off JSON from the model is "not understood", not a crash
+            val p = runCatching { parseDo(llm(promptDo(part), grammarDo(part, 1))) }
+                .getOrElse { if (it is IllegalStateException) throw it else Plan(emptyList(), "") }
             steps.addAll(p.steps)
             if (p.say.isNotBlank()) says.add(p.say.trim())
         }

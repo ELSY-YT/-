@@ -37,6 +37,7 @@ object LlamaBridge {
     @Synchronized
     fun generate(prompt: String, maxTokens: Int, temp: Float, grammar: String = ""): Result {
         val b = nativeGenerate(prompt.toByteArray(Charsets.UTF_8), maxTokens, temp, grammar)
+        if (b.isEmpty()) return Result(false, "Модель не ответила. Повторите.")
         val text = String(b, 1, b.size - 1, Charsets.UTF_8)
         return Result(b[0].toInt() == 1, text)
     }
