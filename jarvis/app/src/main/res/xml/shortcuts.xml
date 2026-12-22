@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_mic"
+        android:shortcutId="listen"
+        android:shortcutLongLabel="@string/sc_listen"
+        android:shortcutShortLabel="@string/sc_listen">
+        <intent
+            android:action="com.jarvis.app.LISTEN"
+            android:targetClass="com.jarvis.app.MainActivity"
+            android:targetPackage="com.jarvis.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_list"
+        android:shortcutId="commands"
+        android:shortcutLongLabel="@string/sc_cmds_long"
+        android:shortcutShortLabel="@string/sc_cmds">
+        <intent
+            android:action="com.jarvis.app.COMMANDS"
+            android:targetClass="com.jarvis.app.MainActivity"
+            android:targetPackage="com.jarvis.app" />
+    </shortcut>
+</shortcuts>

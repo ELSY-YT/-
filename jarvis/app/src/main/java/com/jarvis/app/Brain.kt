@@ -183,7 +183,7 @@ class Brain(private val store: CommandStore) {
 
         fun isRecon(text: String): Boolean { val t = text.lowercase().replace('ё', 'е'); return RECON_WORDS.any { it in t } }
 
-        private val SPLIT = Regex("\\s+(?:и|потом|затем|а потом|после этого|а ещё|и ещё)\\s+|[,;]")
+        private val SPLIT = Regex("\\s+(?:и|потом|затем|а потом|после этого|а ещё|и ещё)\\s+|;|(?<!\\d),|,(?!\\d)")
 
         fun hinted(text: String): Set<String> {
             val t = text.lowercase().replace('ё', 'е')
@@ -249,11 +249,66 @@ class Brain(private val store: CommandStore) {
             "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
             "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
                 "случайное число от 1 до 10"),
+            "Напоминания" to listOf("напомни через 10 минут выключить плиту", "напомни в 18:30 позвонить маме", "напомни завтра в 9 купить хлеб",
+                "покажи напоминания", "отмени напоминания"),
+            "Секундомер, единицы, даты" to listOf("запусти секундомер", "сколько прошло", "стоп секундомер", "переведи 10 км в мили",
+                "сколько фунтов в 5 кг", "30 градусов цельсия в фаренгейты", "100 футов в метры", "сколько минут в 2 часах", "3 литра в галлоны",
+                "сколько дней до 31 декабря", "сколько дней до нового года"),
             "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь"),
             "Разведка (нужен интернет)" to listOf("whois example.com", "проверь почту name@mail.ru", "поддомены example.com"),
         )
 
-        const val HELP_SAY = "Без модели я умею: время, таймеры и будильники, звук, яркость, фонарик, музыку, приложения, звонки, заметки, уведомления и калькулятор. Полный список на экране."
+        const val HELP_SAY = "Без модели я умею: время, таймеры, будильники и напоминания, секундомер, звук, яркость, фонарик, музыку, приложения, звонки, заметки, уведомления, калькулятор и перевод единиц. Полный список на экране."
+
+        fun plural(n: Long, one: String, few: String, many: String): String {
+            val a = Math.abs(n) % 100; val b = a % 10
+            return if (a in 11..14) many else if (b == 1L) one else if (b in 2..4) few else many
+        }
+
+        /** 3725 -> "1 час 2 минуты 5 секунд"; acc = after "через" ("1 минуту"). */
+        fun dur(secs0: Long, acc: Boolean = false): String {
+            val secs = secs0.coerceAtLeast(0)
+            val d = secs / 86400; val h = secs % 86400 / 3600; val m = secs % 3600 / 60; val s = secs % 60
+            val p = ArrayList<String>()
+            if (d > 0) p.add("$d " + plural(d, "день", "дня", "дней"))
+            if (h > 0) p.add("$h " + plural(h, "час", "часа", "часов"))
+            if (m > 0) p.add("$m " + plural(m, if (acc) "минуту" else "минута", "минуты", "минут"))
+            if (s > 0 || p.isEmpty()) p.add("$s " + plural(s, if (acc) "секунду" else "секунда", "секунды", "секунд"))
+            return p.joinToString(" ")
+        }
+
+        /** When a reminder fires: "in:600" (seconds from now), "at:18:30" (today, or tomorrow if passed), "at+1:09:00" (in N days). */
+        fun remindTime(spec: String, now: Long): Long? {
+            if (spec.startsWith("in:")) return now + (spec.removePrefix("in:").toLongOrNull() ?: return null).coerceIn(1, 30L * 86400) * 1000
+            val m = Regex("^at(?:\\+(\\d))?:(\\d{2}):(\\d{2})$").find(spec) ?: return null
+            val c = java.util.Calendar.getInstance(); c.timeInMillis = now
+            c.set(java.util.Calendar.HOUR_OF_DAY, m.groupValues[2].toInt()); c.set(java.util.Calendar.MINUTE, m.groupValues[3].toInt())
+            c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
+            val d = m.groupValues[1].toIntOrNull() ?: 0
+            if (d > 0) c.add(java.util.Calendar.DAY_OF_YEAR, d) else if (c.timeInMillis <= now) c.add(java.util.Calendar.DAY_OF_YEAR, 1)
+            return c.timeInMillis
+        }
+
+        val MONTHS_G = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
+
+        /** "ny" or "12-31" -> "До Нового года осталось 10 дней." Counted from [today], no model, no internet. */
+        fun daysSay(today: java.time.LocalDate, v: String): String {
+            val ny = v == "ny"
+            val mo = if (ny) 1 else v.substringBefore('-').toIntOrNull() ?: return "Не понял дату."
+            val da = if (ny) 1 else v.substringAfter('-').toIntOrNull() ?: return "Не понял дату."
+            if (mo !in 1..12) return "Не понял дату."
+            val label = if (ny) "Нового года" else "$da ${MONTHS_G[mo - 1]}"
+            var target: java.time.LocalDate? = null
+            for (y in today.year..today.year + 8) {
+                val t = runCatching { java.time.LocalDate.of(y, mo, da) }.getOrNull() ?: continue
+                if (!t.isBefore(today)) { target = t; break }
+            }
+            target ?: return "Такой даты нет."
+            val n = java.time.temporal.ChronoUnit.DAYS.between(today, target)
+            if (n == 0L) return if (ny) "Новый год сегодня." else "$label — это сегодня."
+            val left = if (plural(n, "1", "2", "5") == "1") "остался" else "осталось"
+            return "До $label $left $n " + plural(n, "день", "дня", "дней") + "."
+        }
 
         fun gbnfLit(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }
@@ -511,7 +566,7 @@ ${actionList()}${commandList()}"""
     private val R_TIME = Regex("^(?:который час(?: сейчас)?|сколько (?:сейчас )?(?:времени|время)|время|час|текущее время|сколько на часах|время сейчас|сейчас время)$")
     private val R_DATE = Regex("^(?:какой (?:сегодня )?день(?: недели)?(?: сегодня)?|какое (?:сегодня )?число(?: сегодня)?|сегодня какое число|какая (?:сегодня )?дата|дата|дату|число|сегодня|день недели)$")
     private val R_HELP = Regex("^(?:что ты умеешь(?: делать)?|что умеешь|что ты можешь|что можешь|помощь|справка|помоги|хелп|help|команды|список команд|какие (?:есть |у тебя |у тебя есть )?команды|твои команды|мои команды|покажи команды)$")
-    private val APP_BLOCK = Regex("фонар|свет|звук|музык|не беспокоить|сайт|настройк|wifi|wi fi|вайфай|вай фай|блютуз|bluetooth|яркост|режим|таймер|будильник|песн|трек|вибрац|интернет|геолок|gps|громк|беззвуч|уведомлен")
+    private val APP_BLOCK = Regex("секундомер|напомин|фонар|свет|звук|музык|не беспокоить|сайт|настройк|wifi|wi fi|вайфай|вай фай|блютуз|bluetooth|яркост|режим|таймер|будильник|песн|трек|вибрац|интернет|геолок|gps|громк|беззвуч|уведомлен")
 
     /** Volume or brightness to the edge: "максимальная громкость", "яркость на минимум", "сделай звук на полную". */
     private fun extreme(t: String, noun: String): String? {
@@ -523,7 +578,13 @@ ${actionList()}${commandList()}"""
     /** "5 минут", "полчаса", "1 час 30 минут", "90 секунд", "минуту" -> minutes ("5") or seconds ("90s"). */
     fun timerArg(tn: String): String? {
         val m = Regex("^(?:поставь |заведи |запусти |включи |установи |сделай )?(?:таймер|засеки)(?: на)? (.+)$").find(tn) ?: return null
-        val r = m.groupValues[1].replace(Regex("полтор\\p{L}* час\\p{L}*"), "90 минут").replace(Regex("полтор\\p{L}* минут\\p{L}*"), "90 секунд")
+        val total = durSecs(m.groupValues[1]) ?: return null
+        return if (total % 60 == 0L) (total / 60).coerceAtMost(1440).toString() else total.coerceAtMost(86400).toString() + "s"
+    }
+
+    /** "5 минут", "полчаса", "1 час 30 минут" -> seconds. */
+    fun durSecs(r0: String): Long? {
+        val r = r0.replace(Regex("полтор\\p{L}* час\\p{L}*"), "90 минут").replace(Regex("полтор\\p{L}* минут\\p{L}*"), "90 секунд")
             .replace(Regex("пол ?часа"), "30 минут").replace(Regex("пол ?минуты"), "30 секунд")
         var total = 0L; var num: Long? = null; var unitSeen = 0L
         for (w in r.split(' ')) {
@@ -538,8 +599,7 @@ ${actionList()}${commandList()}"""
         }
         // a bare number: minutes; "1 час 30" -> 30 minutes, "2 минуты 30" -> 30 seconds
         num?.let { total += it * when (unitSeen) { 0L -> 60L; 3600L -> 60L; else -> 1L } }
-        if (total <= 0) return null
-        return if (total % 60 == 0L) (total / 60).coerceAtMost(1440).toString() else total.coerceAtMost(86400).toString() + "s"
+        return if (total <= 0) null else total
     }
 
     /** "будильник на 7 30", "разбуди меня в 7 утра", "будильник на 9 вечера", "будильник на 7 часов 15 минут". */
@@ -557,10 +617,145 @@ ${actionList()}${commandList()}"""
         return "%02d:%02d".format(h, mi)
     }
 
+    // ---------- reminders ----------
+    private val REMIND = Regex("^(?:напомни|напомните|(?:поставь |создай |сделай |добавь )напоминание)(?: мне| нам)?(?: (.*))?$")
+    private val DUR_W = Regex("^(?:\\d{1,5}|и|пол|полчаса|полчас|полминуты|полтора|полторы|пару|час\\p{L}*|ч|мин\\p{L}*|сек\\p{L}*)$")
+    private val CONNECT = setOf("чтобы", "что", "о", "об", "про", "том")
+
+    /** A time spec starting at w[i0]: "через 10 минут", "в 18 30", "в 7 вечера", "завтра в 9", "завтра". -> (spec, index after it). */
+    private fun remindSpec(w: List<String>, i0: Int): Pair<String, Int>? {
+        var i = i0; var day = 0
+        fun dayWord() { if (i < w.size) when (w[i]) { "сегодня" -> i++; "завтра" -> { day = 1; i++ }; "послезавтра" -> { day = 2; i++ } } }
+        dayWord()
+        if (i < w.size && w[i] == "через" && day == 0) {
+            var j = i + 1; val d = ArrayList<String>()
+            while (j < w.size && DUR_W.matches(w[j])) { d.add(if (w[j] == "пару") "2" else w[j]); j++ }
+            while (d.isNotEmpty() && d.last() == "и") { d.removeAt(d.size - 1); j-- }
+            val s = durSecs(d.joinToString(" ")) ?: return null
+            return "in:" + s.coerceAtMost(30L * 86400) to j
+        }
+        if (i + 1 < w.size && (w[i] == "в" || w[i] == "на") && w[i + 1].length <= 2 && w[i + 1].all { it.isDigit() }) {
+            var j = i + 2; var h = w[i + 1].toInt(); var mi = 0
+            if (j < w.size && w[j].length == 2 && w[j].all { it.isDigit() }) { mi = w[j].toInt(); j++ }
+            if (j < w.size && (w[j].startsWith("час") || w[j] == "ч")) j++
+            if (mi == 0 && j + 1 < w.size && w[j].length <= 2 && w[j].all { it.isDigit() } && w[j + 1].startsWith("мин")) { mi = w[j].toInt(); j += 2 }
+            if (j < w.size) when (w[j]) {
+                "вечера" -> { if (h in 1..11) h += 12; j++ }
+                "дня" -> { if (h in 1..6) h += 12; j++ }
+                "утра", "ночи" -> { if (h == 12) h = 0; j++ }
+            }
+            if (h > 23 || mi > 59) return null
+            i = j; dayWord()
+            return (if (day > 0) "at+$day:" else "at:") + "%02d:%02d".format(h, mi) to i
+        }
+        if (day > 0) return "at+$day:09:00" to i
+        return null
+    }
+
+    /** "напомни через 10 минут выключить плиту" -> "in:600|выключить плиту"; "" = a reminder without a time. Input is numify(norm()). */
+    fun remindArg(tn: String): String? {
+        val m = REMIND.find(tn) ?: return null
+        val w = m.groupValues[1].split(' ').filter { it.isNotEmpty() }
+        var sp: String? = null; var text: List<String> = emptyList()
+        remindSpec(w, 0)?.let { sp = it.first; text = w.drop(it.second) }
+        if (sp == null) for (k in 1 until w.size) {   // "напомни выключить плиту через 10 минут"
+            val r = remindSpec(w, k)
+            if (r != null && r.second == w.size) { sp = r.first; text = w.take(k); break }
+        }
+        val s = sp ?: return ""
+        return s + "|" + text.dropWhile { it in CONNECT }.joinToString(" ").ifBlank { "напоминание" }
+    }
+
+    // ---------- unit conversion ----------
+    private class U(val id: String, val dim: Int, val k: Double, val forms: Array<String>, val pre: List<String>, val exact: List<String> = emptyList())
+    private val UNITS_C = listOf(
+        U("km", 0, 1000.0, arrayOf("километр", "километра", "километров"), listOf("километр"), listOf("км")),
+        U("cm", 0, 0.01, arrayOf("сантиметр", "сантиметра", "сантиметров"), listOf("сантиметр"), listOf("см")),
+        U("mm", 0, 0.001, arrayOf("миллиметр", "миллиметра", "миллиметров"), listOf("миллиметр"), listOf("мм")),
+        U("ml", 3, 0.001, arrayOf("миллилитр", "миллилитра", "миллилитров"), listOf("миллилитр"), listOf("мл")),
+        U("mi", 0, 1609.344, arrayOf("миля", "мили", "миль"), listOf("мил")),
+        U("m", 0, 1.0, arrayOf("метр", "метра", "метров"), listOf("метр"), listOf("м")),
+        U("ft", 0, 0.3048, arrayOf("фут", "фута", "футов"), listOf("фут"), listOf("фт")),
+        U("in", 0, 0.0254, arrayOf("дюйм", "дюйма", "дюймов"), listOf("дюйм")),
+        U("kg", 1, 1.0, arrayOf("килограмм", "килограмма", "килограммов"), listOf("килограм"), listOf("кг", "кило")),
+        U("g", 1, 0.001, arrayOf("грамм", "грамма", "граммов"), listOf("грам"), listOf("г", "гр")),
+        U("lb", 1, 0.45359237, arrayOf("фунт", "фунта", "фунтов"), listOf("фунт")),
+        U("oz", 1, 0.028349523125, arrayOf("унция", "унции", "унций"), listOf("унц")),
+        U("C", 2, 0.0, arrayOf("градус Цельсия", "градуса Цельсия", "градусов Цельсия"), listOf("цельси")),
+        U("F", 2, 0.0, arrayOf("градус Фаренгейта", "градуса Фаренгейта", "градусов Фаренгейта"), listOf("фаренгейт")),
+        U("l", 3, 1.0, arrayOf("литр", "литра", "литров"), listOf("литр"), listOf("л")),
+        U("gal", 3, 3.785411784, arrayOf("галлон", "галлона", "галлонов"), listOf("галлон")),
+        U("s", 4, 1.0, arrayOf("секунда", "секунды", "секунд"), listOf("секунд"), listOf("сек")),
+        U("min", 4, 60.0, arrayOf("минута", "минуты", "минут"), listOf("минут"), listOf("мин")),
+        U("h", 4, 3600.0, arrayOf("час", "часа", "часов"), listOf("час"), listOf("ч")),
+        U("d", 4, 86400.0, arrayOf("день", "дня", "дней"), listOf("дн", "сут"), listOf("день")),
+    )
+    private val FILL = setOf("переведи", "перевести", "переведите", "конвертируй", "сконвертируй", "преобразуй", "посчитай", "сколько", "будет",
+        "это", "в", "во", "из", "по", "а", "мне", "примерно", "получится", "то", "есть", "равно", "шкале")
+    private val LINK = setOf("в", "во", "это", "из", "переведи", "перевести", "переведите", "конвертируй", "сконвертируй", "преобразуй")
+    private val NUMR = Regex("^-?\\d+(?:\\.\\d+)?$")
+
+    private fun unitOf(x: String): U? = UNITS_C.firstOrNull { u -> x in u.exact || u.pre.any { x.startsWith(it) } }
+
+    private fun num2(x: Double): String {
+        val s = if (x != 0.0 && Math.abs(x) < 0.01) String.format(java.util.Locale.US, "%.6f", x) else String.format(java.util.Locale.US, "%.2f", x)
+        val t = (if ('.' in s) s.trimEnd('0').trimEnd('.') else s).replace('.', ',')
+        return if (t == "-0") "0" else t
+    }
+
+    private fun form(u: U, x: Double): String {
+        val s = num2(x)
+        return if (',' in s) u.forms[1] else plural(s.toLong(), u.forms[0], u.forms[1], u.forms[2])
+    }
+
+    /** "переведи 10 км в мили", "сколько фунтов в 5 кг", "30 градусов цельсия в фаренгейты" -> the answer. No model. */
+    fun convert(raw: String): String? {
+        val c = raw.lowercase().replace('ё', 'е').replace(Regex("(?<=\\d),(?=\\d)"), ".")
+            .replace(Regex("[^\\p{L}\\p{N}.\\- ]"), " ").replace(Regex("(?<!\\d)\\.|\\.(?!\\d)"), " ").replace(Regex("-(?!\\d)"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val w = numify(c).split(' ').filter { it.isNotEmpty() }
+        if (w.size < 3 || w.size > 12) return null
+        var num: Double? = null; var numAt = -1; var neg = false; var deg = false; var link = false
+        val us = ArrayList<Pair<Int, U>>()
+        for ((i, x) in w.withIndex()) {
+            when {
+                x == "минус" -> neg = true
+                NUMR.matches(x) -> { if (num != null) return null; num = x.toDoubleOrNull() ?: return null; numAt = i }
+                x.startsWith("градус") -> deg = true
+                x in FILL -> if (x in LINK) link = true
+                else -> us.add(i to (unitOf(x) ?: return null))
+            }
+        }
+        val n0 = num ?: return null
+        if (!link || us.isEmpty()) return null
+        val n = if (neg) -Math.abs(n0) else n0
+        var src = us.firstOrNull { it.first > numAt }?.second
+        var dst = us.firstOrNull { it.second.id != src?.id }?.second
+        if (src == null || dst == null) {
+            // "30 градусов в фаренгейты": only the target scale is said
+            val only = us.map { it.second }.distinctBy { it.id }.singleOrNull()
+            if (!deg || only == null || only.dim != 2) return null
+            dst = only; src = UNITS_C.first { it.dim == 2 && it.id != only.id }
+        }
+        val a = src ?: return null; val b = dst ?: return null
+        if (a.dim != b.dim || a.id == b.id) return null
+        val r = if (a.dim == 2) (if (a.id == "C") n * 9 / 5 + 32 else (n - 32) * 5 / 9) else n * a.k / b.k
+        if (r.isNaN() || r.isInfinite() || Math.abs(n) > 1e12) return null
+        return "${num2(n)} ${form(a, n)} — это ${num2(r)} ${form(b, r)}."
+    }
+
+    private val R_DAYS = Regex("^(?:а )?(?:сколько )?(?:еще )?(?:дней |дня )?(?:осталось |остается )?(?:еще )?(?:дней )?до (нового года|нг|(\\d{1,2}) (" +
+        "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))$")
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
         val clause = tidy(clause0)
+        val t0 = norm(clause)
+        // reminders first: their text may hold any words ("напомни через час проверить почту")
+        if (Regex("^(?:покажи |прочитай |назови |озвучь )?(?:мои |все )?напоминания$|^какие (?:у меня )?(?:есть )?напоминания$|^есть (?:ли )?напоминания$").matches(t0)) return Step("reminders", "list")
+        if (Regex("^(?:отмени|удали|убери|сбрось|очисти|выключи) (?:мои |все )?(?:мои |все )?напоминани[ея]$").matches(t0)) return Step("reminders", "cancel")
+        remindArg(numify(t0))?.let { return if (it.isEmpty()) Step("say", "Скажите, когда напомнить. Например: напомни через 10 минут выключить плиту.") else Step("remind", it) }
         if (isRecon(clause)) reconTarget(clause)?.let { target ->
             val lc = clause.lowercase()
             val mode = when {
@@ -586,7 +781,8 @@ ${actionList()}${commandList()}"""
             val rest = m.groupValues[1]
             // "скажи время", "скажи сколько будет 2 плюс 2": the question, not the words
             calc(rest)?.let { return Step("say", it) }
-            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs") }?.let { return it }
+            convert(rest)?.let { return Step("say", it) }
+            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs", "days_to", "stopwatch", "reminders") }?.let { return it }
             return Step("say", rest)
         }
         Regex("^(?:позвони|набери|вызови)(?: на)?(?: номер)? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("dial", it.groupValues[1].trim()) }
@@ -598,6 +794,21 @@ ${actionList()}${commandList()}"""
         val dotted = raw.replace(Regex("\\s+точка\\s+", RegexOption.IGNORE_CASE), ".")
         Regex("^(?:открой|зайди на|перейди на)(?: сайт)? ((?:https?://)?[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+(?:/\\S*)?)$", RegexOption.IGNORE_CASE).find(dotted)?.let { return Step("open_url", it.groupValues[1].trim()) }
         Regex("^открой сайт (.+)$", RegexOption.IGNORE_CASE).find(dotted)?.let { return Step("browser_search", it.groupValues[1].trim()) }
+        // stopwatch, days until a date, units: before the calculator and the timer
+        when {
+            Regex("^(?:(?:запусти|включи|старт|начни|заведи|поставь) секундомер|засеки время|секундомер (?:старт|пуск|запусти|включи))$").matches(t) -> return Step("stopwatch", "start")
+            Regex("^(?:(?:стоп|останови|выключи|отключи|выруби|заверши) секундомер|секундомер (?:стоп|останови|выключи))$").matches(t) -> return Step("stopwatch", "stop")
+            Regex("^(?:сбрось|обнули) секундомер$").matches(t) -> return Step("stopwatch", "reset")
+            Regex("^(?:сколько (?:прошло|натикало)(?: времени)?|сколько на секундомере|что на секундомере|время на секундомере)$").matches(t) -> return Step("stopwatch", "elapsed")
+            t == "секундомер" -> return Step("stopwatch", "show")
+        }
+        R_DAYS.find(tn)?.let { m ->
+            if (m.groupValues[2].isEmpty()) return Step("days_to", "ny")
+            val d = m.groupValues[2].toInt(); val mo = MONTHS_G.indexOf(m.groupValues[3]) + 1
+            val max = intArrayOf(31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mo - 1]
+            return if (d in 1..max) Step("days_to", "%02d-%02d".format(mo, d)) else Step("say", "Такой даты нет.")
+        }
+        convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
         timerArg(tn)?.let { return Step("timer", it) }
         alarmArg(tn)?.let { return Step("alarm", it) }
@@ -683,6 +894,7 @@ ${actionList()}${commandList()}"""
             if (p.isNotEmpty()) {
                 val rest = if (m != null) text.substring(m.range.last + 1).trim() else ""
                 val r = rule(p)
+                if (rest.isNotEmpty() && r?.a == "remind") { out.add(text.substring(pos).trim()); break }
                 if (rest.isNotEmpty() && hinted(p).any { it in FREE_TEXT } && (r == null || r.a in FREE_TEXT) && !(r?.a == "say" && calc(p) != null)) {
                     out.add(text.substring(pos).trim()); break
                 }

@@ -28,12 +28,15 @@ class MainActivity : Activity() {
         private const val PICK_MODEL = 2
         private const val REQ_MIC = 10
         const val EXTRA_LISTEN = "listen"
+        const val ACTION_LISTEN = "com.jarvis.app.LISTEN"       // widget and the «Спросить голосом» shortcut
+        const val ACTION_COMMANDS = "com.jarvis.app.COMMANDS"   // the «Команды» shortcut
     }
 
     private lateinit var web: WebView
     private var recognizer: SpeechRecognizer? = null
     private var pageReady = false
     private var listenWhenReady = false
+    private var tabWhenReady: String? = null
     private var listenAt = 0L
     private var listening = false          // one recognition at a time: a second tap stops it instead of crashing into ERROR_RECOGNIZER_BUSY
 
@@ -57,6 +60,7 @@ class MainActivity : Activity() {
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 pageReady = true
+                tabWhenReady?.let { tabWhenReady = null; event("tab", "t" to it) }
                 if (listenWhenReady) { listenWhenReady = false; listen() }
             }
         }
@@ -68,9 +72,10 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
 
-    /** Tile, headset button or "assist" gesture: start listening right away. */
+    /** Tile, widget, shortcut, headset button or "assist" gesture: start listening right away. */
     private fun handleIntent(i: Intent?) {
-        val wantListen = i?.getBooleanExtra(EXTRA_LISTEN, false) == true ||
+        if (i?.action == ACTION_COMMANDS) { if (pageReady) event("tab", "t" to "cmd") else tabWhenReady = "cmd"; return }
+        val wantListen = i?.getBooleanExtra(EXTRA_LISTEN, false) == true || i?.action == ACTION_LISTEN ||
             i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND
         if (!wantListen) return
         if (pageReady) listen() else listenWhenReady = true
@@ -270,7 +275,20 @@ class MainActivity : Activity() {
 
 /** Quick Settings tile: pull down the shade, tap «Джарвис», speak. */
 class JarvisTile : TileService() {
-    override fun onClick() {
+    override fun onStartListening() {
+        runCatching {
+            qsTile?.let { t ->
+                t.state = android.service.quicksettings.Tile.STATE_INACTIVE; t.label = "Джарвис"
+                if (Build.VERSION.SDK_INT >= 29) t.subtitle = "Спросить голосом"
+                t.updateTile()
+            }
+        }
+    }
+
+    // on the lock screen: unlock first, then listen
+    override fun onClick() { if (isLocked) unlockAndRun { go() } else go() }
+
+    private fun go() {
         val i = Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_LISTEN, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (Build.VERSION.SDK_INT >= 34) {

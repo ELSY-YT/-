@@ -200,7 +200,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 
       <div class="card">
         <h3>Быстрый вызов</h3>
-        <div class="dim">Опусти шторку → ✏️ изменить плитки → перетащи плитку «Джарвис». Нажатие сразу включает микрофон. Ещё можно долго нажать кнопку на гарнитуре.</div>
+        <div class="dim">Плитка: опусти шторку → ✏️ изменить плитки → перетащи плитку «Джарвис». Виджет: долго нажми на пустое место рабочего стола → Виджеты → «Джарвис». Ярлыки: долго нажми на иконку Джарвиса → «Спросить голосом» или «Команды». Всё это сразу включает микрофон. Ещё можно долго нажать кнопку на гарнитуре.</div>
       </div>
     </section>
   </main>
@@ -278,6 +278,7 @@ window.onJ = function (s) {
     case 'new_command': showNew(e.cmd); break;
     case 'commands': renderCmds(); break;
     case 'help': showHelp(); break;
+    case 'tab': { const b = document.querySelector('nav button[data-t=' + e.t + ']'); if (b) b.click(); break; }
     case 'perms': if ($('#t-set').classList.contains('on')) renderPerms(); break;
   }
 };

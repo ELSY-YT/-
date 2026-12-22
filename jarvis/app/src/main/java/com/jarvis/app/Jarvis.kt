@@ -25,7 +25,8 @@ object Jarvis {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val worker = Executors.newSingleThreadExecutor()
-    private var inited = false
+    @Volatile var inited = false; private set
+    private val queued = java.util.concurrent.ConcurrentLinkedQueue<String>()   // reminders that came before the voice was ready
 
     @Volatile var busy = false; private set
     @Volatile private var pending: UserCommand? = null      // a new command waiting for "да"
@@ -87,7 +88,9 @@ object Jarvis {
     fun initTts() {
         ttsReady = false
         tts?.shutdown()
-        val listener = TextToSpeech.OnInitListener { st -> if (st == TextToSpeech.SUCCESS) { applyVoice(); ttsReady = true } }
+        val listener = TextToSpeech.OnInitListener { st ->
+            if (st == TextToSpeech.SUCCESS) { applyVoice(); ttsReady = true; while (true) say(queued.poll() ?: break) }
+        }
         tts = if (prefs.ttsEngine.isBlank()) TextToSpeech(app, listener) else TextToSpeech(app, listener, prefs.ttsEngine)
     }
 
@@ -148,6 +151,9 @@ object Jarvis {
         if (!raw.startsWith("Не понял")) lastSaid = text
         if (prefs.speak && ttsReady) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime())
     }
+
+    /** A reminder is due: show it and say it, even if the voice is still starting. */
+    fun announce(text: String) { if (ttsReady) say(text) else { emit("say", "text" to text); queued.add(text) } }
 
     private val HANDS = Regex("^(сам|сама|руками|сделай сам|сделай сама)[,:!. ]+", RegexOption.IGNORE_CASE)
     private val YES = setOf("да", "ага", "сохрани", "сохраняй", "ок", "окей", "давай", "подтверждаю")

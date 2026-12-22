@@ -33,6 +33,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     /** Set by Jarvis: shows the list of instant commands on the screen. */
     var onHelp: (() -> Unit)? = null
     @Volatile private var lastAccessHint = 0L
+    @Volatile private var exactHinted = false
 
     private fun start(i: Intent): Boolean = try {
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
@@ -99,6 +100,10 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "wait" -> { SystemClock.sleep((s.v.toIntOrNull() ?: 1).coerceIn(0, 30) * 1000L); "ок" }
         "say" -> { say(s.v); "ок" }
         "help" -> { onHelp?.invoke(); say(Brain.HELP_SAY); "список на экране" }
+        "remind" -> remind(s.v)
+        "reminders" -> (if (s.v == "cancel") Reminders.cancelAll(ctx) else Reminders.list(ctx)).also(say)
+        "stopwatch" -> stopwatch(s.v).also(say)
+        "days_to" -> Brain.daysSay(java.time.LocalDate.now(), s.v).also(say)
         else -> "неизвестное действие"
     }
 
@@ -272,6 +277,34 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val ok = start(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, if (secs) n else n * 60)
             .putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис").putExtra(AlarmClock.EXTRA_SKIP_UI, true))
         return if (ok) (if (secs) "таймер на $n сек" else "таймер на $min мин") else warn("Не нашёл приложение часов для таймера.")
+    }
+
+    // ---------- reminders and stopwatch (no model) ----------
+
+    private fun remind(v: String): String {
+        val r = Reminders.add(ctx, v)
+        say(r)
+        if (!Reminders.exactOk(ctx) && !exactHinted && Build.VERSION.SDK_INT >= 31) {
+            exactHinted = true
+            if (start(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName))))
+                say("Чтобы напоминания приходили минута в минуту, разрешите Джарвису будильники и напоминания. Открыл эту настройку.")
+        }
+        return r
+    }
+
+    private val swFile = File(ctx.filesDir, "stopwatch.txt")
+
+    /** start | stop | reset | elapsed | show. The start time is kept in a file, so it survives the app being closed. */
+    private fun stopwatch(v: String): String {
+        val began = runCatching { swFile.readText().trim().toLong() }.getOrNull()
+        val now = System.currentTimeMillis()
+        return when {
+            v == "start" || (v == "show" && began == null) -> { swFile.writeText(now.toString()); if (began != null) "Секундомер запущен заново." else "Секундомер запущен." }
+            began == null -> "Секундомер не запущен."
+            v == "stop" -> { swFile.delete(); "Секундомер остановлен: " + Brain.dur((now - began) / 1000) + "." }
+            v == "reset" -> { swFile.delete(); "Секундомер сброшен." }
+            else -> "На секундомере " + Brain.dur((now - began) / 1000) + "."
+        }
     }
 
     // ---------- web ----------
