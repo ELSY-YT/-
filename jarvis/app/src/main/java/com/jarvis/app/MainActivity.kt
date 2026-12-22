@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun download(id: String): String = Jarvis.models.download(id) ?: ""
         @JavascriptInterface fun cancelDownload() = Jarvis.models.cancel()
         @JavascriptInterface fun deleteModel(path: String) = Jarvis.models.delete(path)
-        @JavascriptInterface fun useModel(path: String) { LlamaBridge.unload(); Jarvis.prefs.set("localModel", path); Jarvis.prefs.set("backend", "local") }
+        @JavascriptInterface fun useModel(path: String) { LlamaBridge.unload(); Jarvis.prefs.set("localModel", path); Jarvis.prefs.set("backend", "local"); Jarvis.warm() }
         @JavascriptInterface fun pickModel() = runOnUiThread {
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_MODEL)

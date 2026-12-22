@@ -54,6 +54,17 @@ object Jarvis {
                 .createNotificationChannel(NotificationChannel(CH, "Джарвис работает", NotificationManager.IMPORTANCE_LOW))
         }
         inited = true
+        warm()
+    }
+
+    /** Loads the local model in the background so the first answer does not wait for it. */
+    fun warm() {
+        worker.execute {
+            runCatching {
+                if (prefs.backend == "local" && prefs.localModel.isNotEmpty() && File(prefs.localModel).exists())
+                    LlamaBridge.ensure(prefs.localModel, prefs.nCtx, prefs.threads)
+            }
+        }
     }
 
     /** (Re)creates the speech engine with the chosen engine, voice, pitch and rate. */
