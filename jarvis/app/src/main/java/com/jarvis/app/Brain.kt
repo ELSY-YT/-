@@ -421,7 +421,19 @@ ${actionList()}${commandList()}"""
         return txt
     }
 
-    fun rule(clause: String): Step? {
+    private val POLITE = Regex("(?iu)(^|[\\s,])(пожалуйста|будь добр|будь добра|плиз|пж)(?=$|[\\s,.!?])")
+    private val LEAD = Regex("(?iu)^(?:(?:ну|а|и|эй|слушай|так|окей|ок)[, ]+)+")
+    private val ASK = Regex("(?iu)^(?:скажи|подскажи|расскажи)[, ]+(?:мне[, ]+)?(?=который час|сколько времени|сколько сейчас времени|какое сегодня число|какой сегодня день|какая сегодня дата|какая дата|какой день недели|сколько заряда|какой заряд)")
+
+    /** Drops filler ("пожалуйста", "ну", "скажи который час") so instant rules still match polite phrasing. */
+    private fun tidy(c: String): String {
+        var x = c.trim().replace(POLITE, " ").replace(Regex("\\s+"), " ").trim(' ', ',', '.', '!', '?')
+        x = x.replace(LEAD, "").replace(ASK, "").trim()
+        return if (x.isEmpty()) c else x
+    }
+
+    fun rule(clause0: String): Step? {
+        val clause = tidy(clause0)
         if (isRecon(clause)) reconTarget(clause)?.let { target ->
             val lc = clause.lowercase()
             val mode = when {
