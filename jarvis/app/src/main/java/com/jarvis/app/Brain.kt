@@ -440,6 +440,10 @@ ${actionList()}${commandList()}"""
         Regex("^(?:нажми|тапни|кликни|ткни)(?: на)?(?: кнопку)? (.+)$").find(t)?.let { return Step("tap", it.groupValues[1]) }
         Regex("^(?:напечатай|введи|впиши) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("type", it.groupValues[1]) }
         Regex("^(?:скажи|произнеси) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("say", it.groupValues[1]) }
+        Regex("^(?:позвони|набери|вызови)(?: на номер)? (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("dial", it.groupValues[1].trim()) }
+        Regex("^(?:запиши заметку|добавь заметку|заметка|запомни)[:,]? (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("note", it.groupValues[1].trim()) }
+        Regex("^(?:загугли|погугли|найди в браузере|поищи в браузере) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("browser_search", it.groupValues[1].trim()) }
+        Regex("^открой сайт (\\S+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("open_url", it.groupValues[1].trim()) }
         calc(t)?.let { return Step("say", it) }
         return when {
             Regex("^(включи|вруби) (фонарик|фонарь|свет)$").matches(t) -> Step("flashlight", "on")
