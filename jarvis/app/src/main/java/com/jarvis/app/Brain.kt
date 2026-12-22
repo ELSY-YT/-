@@ -394,6 +394,33 @@ ${actionList()}${commandList()}"""
     }
 
     /** Very regular phrases are handled by rules: instant and never wrong. */
+    /** Offline calculator: "сколько будет 12 умножить на 3", "посчитай 5 плюс 7 минус 2". No model. */
+    private fun calc(t: String): String? {
+        val m = Regex("^(?:сколько будет|посчитай|вычисли|сколько)\\s+(.+)$").find(t) ?: return null
+        var e = m.groupValues[1].replace(",", ".")
+        e = e.replace(" умножить на ", " * ").replace(" помножить на ", " * ").replace(" разделить на ", " / ")
+            .replace(" делить на ", " / ").replace(" плюс ", " + ").replace(" минус ", " - ").replace(" на ", " * ")
+        val tok = Regex("\\d+(?:\\.\\d+)?|[-+*/]").findAll(e).map { it.value }.toList()
+        if (tok.size < 3 || tok.size % 2 == 0 || e.replace(Regex("[\\d.+*/\\- ]"), "").isNotEmpty()) return null
+        val nums = ArrayList<Double>(); val ops = ArrayList<String>()
+        for ((i, x) in tok.withIndex()) {
+            if (i % 2 == 0) nums.add(x.toDoubleOrNull() ?: return null) else ops.add(x)
+        }
+        var i = 0
+        while (i < ops.size) {
+            if (ops[i] == "*" || ops[i] == "/") {
+                if (ops[i] == "/" && nums[i + 1] == 0.0) return "Делить на ноль нельзя."
+                nums[i] = if (ops[i] == "*") nums[i] * nums[i + 1] else nums[i] / nums[i + 1]
+                nums.removeAt(i + 1); ops.removeAt(i)
+            } else i++
+        }
+        var r = nums[0]
+        for (j in ops.indices) r = if (ops[j] == "+") r + nums[j + 1] else r - nums[j + 1]
+        val txt = if (r == Math.floor(r) && Math.abs(r) < 1e12) r.toLong().toString()
+            else String.format(java.util.Locale.US, "%.4f", r).trimEnd('0').trimEnd('.').replace('.', ',')
+        return txt
+    }
+
     fun rule(clause: String): Step? {
         if (isRecon(clause)) reconTarget(clause)?.let { target ->
             val lc = clause.lowercase()
@@ -413,6 +440,7 @@ ${actionList()}${commandList()}"""
         Regex("^(?:нажми|тапни|кликни|ткни)(?: на)?(?: кнопку)? (.+)$").find(t)?.let { return Step("tap", it.groupValues[1]) }
         Regex("^(?:напечатай|введи|впиши) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("type", it.groupValues[1]) }
         Regex("^(?:скажи|произнеси) (.+)$", RegexOption.IGNORE_CASE).find(clause.trim())?.let { return Step("say", it.groupValues[1]) }
+        calc(t)?.let { return Step("say", it) }
         return when {
             Regex("^(включи|вруби) (фонарик|фонарь|свет)$").matches(t) -> Step("flashlight", "on")
             Regex("^(выключи|выруби) (фонарик|фонарь|свет)$").matches(t) -> Step("flashlight", "off")
