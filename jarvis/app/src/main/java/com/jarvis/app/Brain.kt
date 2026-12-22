@@ -474,6 +474,21 @@ ${actionList()}${commandList()}"""
             Regex("^(предыдущий трек|предыдущая песня|прошлый трек|предыдущий)$").matches(t) -> Step("media", "prev")
             Regex("^(включи|вруби) (не беспокоить|режим не беспокоить)$").matches(t) -> Step("dnd", "on")
             Regex("^(выключи|выруби) (не беспокоить|режим не беспокоить)$").matches(t) -> Step("dnd", "off")
+            Regex("^(?:открой |покажи )?настройки ?(wifi|вайфай|вай фай|bluetooth|блютуз|звука?|экрана|батареи|геолокации|приложений)?$").find(t)?.let { m ->
+                val k = when (m.groupValues[1]) {
+                    "wifi", "вайфай", "вай фай" -> "wifi"; "bluetooth", "блютуз" -> "bluetooth"
+                    "звук", "звука" -> "sound"; "экрана" -> "display"; "батареи" -> "battery"
+                    "геолокации" -> "location"; "приложений" -> "apps"; else -> "all" }
+                return Step("settings", k) } != null -> null
+            Regex("^(?:открой |покажи )?(?:настройки )?(wifi|вайфай|вай фай|bluetooth|блютуз)$").find(t)?.let { m ->
+                return Step("settings", if (m.groupValues[1] in setOf("bluetooth", "блютуз")) "bluetooth" else "wifi") } != null -> null
+            Regex("^(подбрось монетку|брось монетку|орёл или решка|орел или решка)$").matches(t) ->
+                Step("say", if (java.util.Random().nextBoolean()) "Орёл, сэр." else "Решка, сэр.")
+            Regex("^(брось кубик|кинь кубик|подбрось кубик)$").matches(t) ->
+                Step("say", (java.util.Random().nextInt(6) + 1).toString())
+            Regex("^случайное число от (\\d{1,6}) до (\\d{1,6})$").find(t)?.let { m ->
+                val x = m.groupValues[1].toInt(); val y = m.groupValues[2].toInt()
+                if (y >= x) return Step("say", (x + java.util.Random().nextInt(y - x + 1)).toString()) else null } != null -> null
             Regex("^(недавние|последние приложения|покажи недавние)$").matches(t) -> Step("screen", "recents")
             Regex("^(шторка|открой шторку|покажи уведомления)$").matches(t) -> Step("screen", "notifications")
             Regex("^(прочитай уведомления|что в уведомлениях|что нового|что там пришло|есть уведомления)$").matches(t) -> Step("read_notifs", "")
