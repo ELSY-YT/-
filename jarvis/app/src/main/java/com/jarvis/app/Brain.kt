@@ -422,6 +422,31 @@ ${actionList()}${commandList()}"""
             Regex("^(домой|на главный экран|вернись на главный экран|рабочий стол)$").matches(t) -> Step("screen", "home")
             Regex("^(заблокируй|заблокируй телефон|заблокируй экран)$").matches(t) -> Step("screen", "lock")
             Regex("^(сделай )?скриншот$").matches(t) -> Step("screen", "screenshot")
+            Regex("^(?:поставь |заведи |запусти )?таймер(?: на)? (\\d{1,3}) ?(?:мин\\p{L}*|м)?$").find(t) != null ->
+                Step("timer", Regex("(\\d+)").find(t)!!.value)
+            Regex("^(?:поставь |заведи |разбуди меня )?(?:будильник )?(?:на |в )(\\d{1,2})[: ](\\d{2})$").find(t)?.let { m ->
+                if (("будильник" in t || "разбуди" in t) && m.groupValues[1].toInt() < 24 && m.groupValues[2].toInt() < 60)
+                    return Step("alarm", m.groupValues[1] + ":" + m.groupValues[2]) else null } != null -> null
+            Regex("^(?:поставь |заведи )?будильник(?: на| в) (\\d{1,2}) ?(?:час\\p{L}*|ч)?$").find(t)?.let { m ->
+                if (m.groupValues[1].toInt() < 24) return Step("alarm", m.groupValues[1] + ":00") else null } != null -> null
+            Regex("^(?:сделай |поставь )?(?:громкость|звук)(?: на)? (\\d{1,3})(?: процентов| %)?$").find(t) != null ->
+                Step("volume", Regex("(\\d+)").find(t)!!.value.toInt().coerceIn(0, 100).toString())
+            Regex("^(погромче|громче|сделай громче|прибавь звук|прибавь громкость)$").matches(t) -> Step("volume", "up")
+            Regex("^(потише|тише|сделай тише|убавь звук|убавь громкость)$").matches(t) -> Step("volume", "down")
+            Regex("^(?:сделай |поставь )?яркость(?: на)? (\\d{1,3})(?: процентов| %)?$").find(t) != null ->
+                Step("brightness", Regex("(\\d+)").find(t)!!.value.toInt().coerceIn(0, 100).toString())
+            Regex("^(пауза|поставь на паузу|останови музыку|выключи музыку)$").matches(t) -> Step("media", "pause")
+            Regex("^(играй|продолжи|продолжай|включи музыку)$").matches(t) -> Step("media", "play")
+            Regex("^(следующий трек|следующая песня|дальше|следующий|переключи трек)$").matches(t) -> Step("media", "next")
+            Regex("^(предыдущий трек|предыдущая песня|прошлый трек|предыдущий)$").matches(t) -> Step("media", "prev")
+            Regex("^(включи|вруби) (не беспокоить|режим не беспокоить)$").matches(t) -> Step("dnd", "on")
+            Regex("^(выключи|выруби) (не беспокоить|режим не беспокоить)$").matches(t) -> Step("dnd", "off")
+            Regex("^(недавние|последние приложения|покажи недавние)$").matches(t) -> Step("screen", "recents")
+            Regex("^(шторка|открой шторку|покажи уведомления)$").matches(t) -> Step("screen", "notifications")
+            Regex("^(прочитай заметки|мои заметки|что в заметках)$").matches(t) -> Step("read_notes", "")
+            Regex("^(?:открой|запусти|включи) (?:приложение )?([\\p{L}0-9 ]{2,30})$").find(t)?.let { m ->
+                val n = m.groupValues[1]
+                if (n.split(' ').size <= 3 && !Regex("фонар|свет|звук|музык|не беспокоить|сайт|настройк|wifi|вайфай|блютуз|bluetooth|яркост|режим").containsMatchIn(n)) return Step("open_app", n) else null } != null -> null
             Regex(".*(заряд|батаре).*").matches(t) && t.split(' ').size <= 5 -> Step("battery", "")
             Regex("^(который час|сколько времени|сколько сейчас времени|какое сегодня число)$").matches(t) -> Step("time", "")
             else -> null
