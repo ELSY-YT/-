@@ -505,6 +505,9 @@ ${actionList()}${commandList()}"""
             Regex("^случайное число от (\\d{1,6}) до (\\d{1,6})$").find(t)?.let { m ->
                 val x = m.groupValues[1].toInt(); val y = m.groupValues[2].toInt()
                 if (y >= x) return Step("say", (x + java.util.Random().nextInt(y - x + 1)).toString()) else null } != null -> null
+            Regex("^(отмени|останови|выключи|сбрось|удали) (?:мой |этот )?таймер$").matches(t) -> Step("clock", "cancel_timer")
+            Regex("^(?:покажи |открой )?(?:мои )?таймеры$").matches(t) -> Step("clock", "timers")
+            Regex("^(?:покажи |открой )?(?:мои )?будильники$").matches(t) -> Step("clock", "alarms")
             Regex("^(недавние|последние приложения|покажи недавние)$").matches(t) -> Step("screen", "recents")
             Regex("^(шторка|открой шторку|покажи уведомления)$").matches(t) -> Step("screen", "notifications")
             Regex("^(прочитай уведомления|что в уведомлениях|что нового|что там пришло|есть уведомления)$").matches(t) -> Step("read_notifs", "")

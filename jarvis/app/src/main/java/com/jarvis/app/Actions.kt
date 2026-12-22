@@ -63,6 +63,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "alarm" -> alarm(s.v)
         "timer" -> timer(s.v)
         "dnd" -> dnd(s.v == "on")
+        "clock" -> clock(s.v)
         "media" -> media(s.v)
         "web_search" -> research?.invoke("web", s.v) ?: search(s.v)
         "browser_search" -> search(s.v)
@@ -218,6 +219,15 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val ok = start(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
             .putExtra(AlarmClock.EXTRA_MINUTES, mi).putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис").putExtra(AlarmClock.EXTRA_SKIP_UI, true))
         return if (ok) "будильник %02d:%02d".format(h, mi) else "нет приложения часов"
+    }
+
+    private fun clock(v: String): String {
+        val (act, ok) = when (v) {
+            "cancel_timer" -> "android.intent.action.DISMISS_TIMER" to "таймер отменён"
+            "timers" -> "android.intent.action.SHOW_TIMERS" to "вот таймеры"
+            else -> AlarmClock.ACTION_SHOW_ALARMS to "вот будильники"
+        }
+        return if (start(Intent(act))) ok else "нет приложения часов"
     }
 
     private fun timer(v: String): String {
