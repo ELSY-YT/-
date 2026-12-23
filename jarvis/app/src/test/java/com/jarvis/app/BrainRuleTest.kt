@@ -22,6 +22,16 @@ class BrainRuleTest {
         eq("какое сегодня число", "time date"); eq("какой сегодня день", "time date"); eq("дата", "time date"); eq("какое число", "time date")
     }
 
+    @Test fun world_time() {
+        val noon = java.time.Instant.parse("2026-12-23T12:00:00Z")
+        assertEquals("В Токио сейчас 21:00.", brain.worldTime("который час в Токио", noon)?.replace(", уже завтра", "")?.replace(", ещё вчера", ""))
+        assertTrue(brain.worldTime("сколько времени в Нью-Йорке", noon)!!.startsWith("В Нью-Йорке сейчас 07:00"))
+        assertNull(brain.worldTime("который час в Урюпинске", noon)); assertNull(brain.worldTime("время", noon))
+        assertTrue(r("который час в Лондоне")!!.startsWith("say В Лондоне сейчас"))
+        assertTrue(r("скажи время в Париже")!!.startsWith("say В Париже сейчас"))
+        eq("который час", "time")
+    }
+
     @Test fun timers() {
         eq("таймер на 5 минут", "timer 5"); eq("поставь таймер на 10 мин", "timer 10"); eq("таймер 3", "timer 3")
         eq("таймер на пять минут", "timer 5"); eq("таймер на двадцать пять минут", "timer 25"); eq("таймер на минуту", "timer 1")

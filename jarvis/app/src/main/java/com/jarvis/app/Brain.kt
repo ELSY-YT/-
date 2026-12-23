@@ -238,7 +238,7 @@ class Brain(private val store: CommandStore) {
 
         /** Instant commands by group, for «что ты умеешь» and the Commands screen. They work without the model. */
         val HELP: List<Pair<String, List<String>>> = listOf(
-            "Время и будильники" to listOf("который час", "какое сегодня число", "таймер на 5 минут", "таймер на полчаса", "таймер на 1 час 30 минут",
+            "Время и будильники" to listOf("который час", "который час в Токио", "какое сегодня число", "таймер на 5 минут", "таймер на полчаса", "таймер на 1 час 30 минут",
                 "будильник на 7:30", "разбуди меня в 7 утра", "отмени таймер", "покажи таймеры", "покажи будильники"),
             "Звук и экран" to listOf("громкость 50", "громче / тише", "максимальная громкость", "выключи звук", "беззвучный режим",
                 "яркость 70", "ярче / темнее", "яркость на максимум", "включи фонарик", "включи не беспокоить"),
@@ -747,6 +747,38 @@ ${actionList()}${commandList()}"""
     private val R_DAYS = Regex("^(?:а )?(?:сколько )?(?:еще )?(?:дней |дня )?(?:осталось |остается )?(?:еще )?(?:дней )?до (нового года|нг|(\\d{1,2}) (" +
         "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))$")
 
+    private val CITIES = listOf(
+        "москв" to ("Europe/Moscow" to "в Москве"), "лондон" to ("Europe/London" to "в Лондоне"), "париж" to ("Europe/Paris" to "в Париже"),
+        "берлин" to ("Europe/Berlin" to "в Берлине"), "мадрид" to ("Europe/Madrid" to "в Мадриде"), "рим" to ("Europe/Rome" to "в Риме"),
+        "варшав" to ("Europe/Warsaw" to "в Варшаве"), "праг" to ("Europe/Prague" to "в Праге"), "лиссабон" to ("Europe/Lisbon" to "в Лиссабоне"),
+        "стамбул" to ("Europe/Istanbul" to "в Стамбуле"), "киев" to ("Europe/Kyiv" to "в Киеве"), "минск" to ("Europe/Minsk" to "в Минске"),
+        "калининград" to ("Europe/Kaliningrad" to "в Калининграде"), "самар" to ("Europe/Samara" to "в Самаре"),
+        "екатеринбург" to ("Asia/Yekaterinburg" to "в Екатеринбурге"), "новосибирск" to ("Asia/Novosibirsk" to "в Новосибирске"),
+        "владивосток" to ("Asia/Vladivostok" to "во Владивостоке"), "хабаровск" to ("Asia/Vladivostok" to "в Хабаровске"),
+        "камчатк" to ("Asia/Kamchatka" to "на Камчатке"), "тбилиси" to ("Asia/Tbilisi" to "в Тбилиси"), "ереван" to ("Asia/Yerevan" to "в Ереване"),
+        "баку" to ("Asia/Baku" to "в Баку"), "алмат" to ("Asia/Almaty" to "в Алматы"), "ташкент" to ("Asia/Tashkent" to "в Ташкенте"),
+        "дубай" to ("Asia/Dubai" to "в Дубае"), "дели" to ("Asia/Kolkata" to "в Дели"), "бангкок" to ("Asia/Bangkok" to "в Бангкоке"),
+        "сингапур" to ("Asia/Singapore" to "в Сингапуре"), "гонконг" to ("Asia/Hong_Kong" to "в Гонконге"), "пекин" to ("Asia/Shanghai" to "в Пекине"),
+        "шанхай" to ("Asia/Shanghai" to "в Шанхае"), "сеул" to ("Asia/Seoul" to "в Сеуле"), "токио" to ("Asia/Tokyo" to "в Токио"),
+        "сидне" to ("Australia/Sydney" to "в Сиднее"), "каир" to ("Africa/Cairo" to "в Каире"),
+        "нью йорк" to ("America/New_York" to "в Нью-Йорке"), "вашингтон" to ("America/New_York" to "в Вашингтоне"), "майами" to ("America/New_York" to "в Майами"),
+        "торонто" to ("America/Toronto" to "в Торонто"), "чикаго" to ("America/Chicago" to "в Чикаго"),
+        "лос анджелес" to ("America/Los_Angeles" to "в Лос-Анджелесе"), "сан франциско" to ("America/Los_Angeles" to "в Сан-Франциско"))
+    private val R_WORLD = Regex("^(?:сколько (?:сейчас )?(?:времени|время)|который (?:сейчас )?час|какое (?:сейчас )?время|время|час) (?:сейчас )?(в|во|на) (.+)$")
+
+    /** "который час в Токио" without the model and without internet: java.time knows the zones. */
+    fun worldTime(raw: String, now: java.time.Instant = java.time.Instant.now()): String? {
+        val m = R_WORLD.find(norm(tidy(raw))) ?: return null
+        val place = m.groupValues[2].trim()
+        val c = CITIES.firstOrNull { place == it.first || (place.startsWith(it.first) && place.length <= it.first.length + 3) } ?: return null
+        val z = runCatching { java.time.ZoneId.of(c.second.first) }.getOrNull() ?: return null
+        val t = java.time.ZonedDateTime.ofInstant(now, z)
+        val here = java.time.ZonedDateTime.ofInstant(now, java.time.ZoneId.systemDefault())
+        val day = when ((t.toLocalDate().toEpochDay() - here.toLocalDate().toEpochDay()).toInt()) { 1 -> ", уже завтра"; -1 -> ", ещё вчера"; else -> "" }
+        val label = c.second.second.replaceFirstChar { it.uppercase() }
+        return "%s сейчас %02d:%02d%s.".format(label, t.hour, t.minute, day)
+    }
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
@@ -781,6 +813,7 @@ ${actionList()}${commandList()}"""
             val rest = m.groupValues[1]
             // "скажи время", "скажи сколько будет 2 плюс 2": the question, not the words
             calc(rest)?.let { return Step("say", it) }
+            worldTime(rest)?.let { return Step("say", it) }
             convert(rest)?.let { return Step("say", it) }
             ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs", "days_to", "stopwatch", "reminders") }?.let { return it }
             return Step("say", rest)
@@ -808,6 +841,7 @@ ${actionList()}${commandList()}"""
             val max = intArrayOf(31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mo - 1]
             return if (d in 1..max) Step("days_to", "%02d-%02d".format(mo, d)) else Step("say", "Такой даты нет.")
         }
+        worldTime(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
         timerArg(tn)?.let { return Step("timer", it) }
