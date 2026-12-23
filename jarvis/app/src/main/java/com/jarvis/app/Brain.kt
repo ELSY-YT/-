@@ -779,6 +779,31 @@ ${actionList()}${commandList()}"""
         return "%s сейчас %02d:%02d%s.".format(label, t.hour, t.minute, day)
     }
 
+    private val R_REL = Regex("^(?:а )?(?:какой|какое|какая) (?:сегодня |завтра |послезавтра |вчера )?(?:день недели|день|число|дата)(?: будет| был| буде)?(?: (завтра|послезавтра|вчера|позавчера|через (\\d{1,3}) (?:дня|дней|день|недели|недель|неделю)|через неделю))?(?: (?:будет|был))?$|^(?:какой|какое) (завтра|послезавтра|вчера|позавчера) (?:день недели|день|число)$")
+    private val WD = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
+
+    /** "какой день недели завтра", "какое число через 10 дней" — pure calendar arithmetic, no model. */
+    fun relDate(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
+        val t = numify(norm(tidy(raw)).trim())
+        val m = R_REL.find(t) ?: return null
+        val w = m.groupValues[1].ifEmpty { m.groupValues[3] }
+        if (w.isEmpty()) return null
+        val (shift, label) = when {
+            w == "завтра" -> 1L to "Завтра"; w == "послезавтра" -> 2L to "Послезавтра"
+            w == "вчера" -> -1L to "Вчера"; w == "позавчера" -> -2L to "Позавчера"
+            w == "через неделю" -> 7L to "Через неделю"
+            else -> {
+                val n = m.groupValues[2].toLongOrNull() ?: return null
+                val weeks = w.contains("недел")
+                val d = if (weeks) n * 7 else n
+                if (d > 3650) return null
+                d to "Через " + n + (if (weeks) " нед." else " дн.")
+            }
+        }
+        val d = today.plusDays(shift)
+        return "$label — ${WD[d.dayOfWeek.value - 1]}, ${d.dayOfMonth} ${MONTHS_G[d.monthValue - 1]}."
+    }
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
@@ -842,6 +867,7 @@ ${actionList()}${commandList()}"""
             return if (d in 1..max) Step("days_to", "%02d-%02d".format(mo, d)) else Step("say", "Такой даты нет.")
         }
         worldTime(clause)?.let { return Step("say", it) }
+        relDate(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
         timerArg(tn)?.let { return Step("timer", it) }
