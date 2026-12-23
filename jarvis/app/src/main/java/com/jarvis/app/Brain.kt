@@ -954,6 +954,21 @@ ${actionList()}${commandList()}"""
         Regex("^$n в квадрате$").find(t)?.let { val x = it.groupValues[1].toDouble(); return fmt(x * x) }
         Regex("^$n в кубе$").find(t)?.let { val x = it.groupValues[1].toDouble(); return fmt(x * x * x) }
         Regex("^квадрат (?:числа )?$n$").find(t)?.let { val x = it.groupValues[1].toDouble(); return fmt(x * x) }
+        Regex("^(?:факториал|факториал числа) (\\d{1,3})$").find(t)?.let {
+            val k = it.groupValues[1].toInt(); if (k > 20) return "Слишком большое число, сэр."
+            var r = 1L; for (i in 2..k) r *= i; return r.toString()
+        }
+        Regex("^сколько процент\\p{L}* $n от $n$").find(t)?.let { m ->
+            val b = m.groupValues[2].toDouble(); if (b == 0.0) return "Делить на ноль нельзя."
+            return fmt(Math.round(m.groupValues[1].toDouble() / b * 10000) / 100.0) + " процентов"
+        }
+        Regex("^округли $n(?: до (\\d) знак\\p{L}*)?(?: после запятой)?$").find(t)?.let { m ->
+            val d = m.groupValues[2].toIntOrNull() ?: 0; val k = Math.pow(10.0, d.toDouble())
+            return fmt(Math.round(m.groupValues[1].toDouble() * k) / k)
+        }
+        Regex("^(?:нод|наибольший общий делитель) (?:чисел )?(\\d{1,9}) и (\\d{1,9})$").find(t)?.let { m ->
+            var x = m.groupValues[1].toLong(); var y = m.groupValues[2].toLong(); while (y != 0L) { val r = x % y; x = y; y = r }; return x.toString()
+        }
         Regex("^$n в степени $n$").find(t)?.let { m ->
             val r = Math.pow(m.groupValues[1].toDouble(), m.groupValues[2].toDouble()); return fmt(r)
         }
