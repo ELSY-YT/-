@@ -930,6 +930,24 @@ ${actionList()}${commandList()}"""
     }
 
     /** "ндс с 1200", "добавь ндс к 1000", "чаевые 10 процентов с 2500", "раздели счёт 3000 на 4". Whole numbers, no model. */
+    /** Offline roots and powers: "корень из 144", "12 в квадрате", "2 в степени 10", "квадрат 7". */
+    fun mathFn(raw: String): String? {
+        val low = raw.lowercase().replace('ё', 'е').trim().trimEnd('?', '!', '.', ' ')
+        val t = numify(Regex("^(?:скажи |подскажи )?(?:сколько будет |посчитай |вычисли )?").replace(low, "").replace(Regex("(?<=\\d),(?=\\d)"), ".")).trim()
+        val n = "(-?\\d+(?:\\.\\d+)?)"
+        Regex("^(?:квадратный )?корень (?:квадратный )?из $n$").find(t)?.let { m ->
+            val x = m.groupValues[1].toDouble(); if (x < 0) return "Из отрицательного числа корня нет."; return fmt(Math.sqrt(x))
+        }
+        Regex("^корень кубический из $n$").find(t)?.let { return fmt(Math.cbrt(it.groupValues[1].toDouble())) }
+        Regex("^$n в квадрате$").find(t)?.let { val x = it.groupValues[1].toDouble(); return fmt(x * x) }
+        Regex("^$n в кубе$").find(t)?.let { val x = it.groupValues[1].toDouble(); return fmt(x * x * x) }
+        Regex("^квадрат (?:числа )?$n$").find(t)?.let { val x = it.groupValues[1].toDouble(); return fmt(x * x) }
+        Regex("^$n в степени $n$").find(t)?.let { m ->
+            val r = Math.pow(m.groupValues[1].toDouble(), m.groupValues[2].toDouble()); return fmt(r)
+        }
+        return null
+    }
+
     fun bill(raw: String): String? {
         val t = numify(norm(tidy(raw)).trim())
         fun r(x: Double) = fmt(Math.round(x * 100) / 100.0)
@@ -1054,6 +1072,7 @@ ${actionList()}${commandList()}"""
         calInfo(clause)?.let { return Step("say", it) }
         dateQ(clause)?.let { return Step("say", it) }
         bill(clause)?.let { return Step("say", it) }
+        mathFn(clause)?.let { return Step("say", it) }
         since(clause)?.let { return Step("say", it) }
         choose(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }

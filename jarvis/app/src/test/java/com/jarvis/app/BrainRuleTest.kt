@@ -222,6 +222,15 @@ class BrainRuleTest {
         assertNull(brain.bill("таймер на 5 минут")); assertNotNull(brain.rule("ндс с 1200"))
     }
 
+    @Test fun math_fn() {
+        assertEquals("12", brain.mathFn("корень из 144"))
+        assertEquals("144", brain.mathFn("сколько будет 12 в квадрате"))
+        assertEquals("1024", brain.mathFn("2 в степени 10"))
+        assertEquals("49", brain.mathFn("квадрат 7"))
+        assertEquals("Из отрицательного числа корня нет.", brain.mathFn("корень из -4"))
+        assertNull(brain.mathFn("таймер на 5 минут")); assertNotNull(brain.rule("корень из 144"))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))
