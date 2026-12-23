@@ -837,6 +837,28 @@ ${actionList()}${commandList()}"""
         }
     }
 
+    private val WD_GEN = listOf("понедельника", "вторника", "среды", "четверга", "пятницы", "субботы", "воскресенья")
+
+    /** "какой день недели 31 декабря 2027", "сколько дней до пятницы". Pure calendar arithmetic, no model. */
+    fun dateQ(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
+        val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
+        Regex("^(?:в )?(?:какой|какое) (?:это )?(?:будет |был )?(?:день недели|день)(?: будет| был)? (\\d{1,2}) (" + MONTHS_G.joinToString("|") + ")(?: (\\d{4})(?: года)?)?$").find(t)?.let { m ->
+            val dd = m.groupValues[1].toInt(); val mo = MONTHS_G.indexOf(m.groupValues[2]) + 1
+            val y = m.groupValues[3].toIntOrNull() ?: today.year
+            if (y !in 1583..9999) return null
+            val d = runCatching { java.time.LocalDate.of(y, mo, dd) }.getOrNull() ?: return "Такой даты нет."
+            return "$dd ${MONTHS_G[mo - 1]} $y — ${WD[d.dayOfWeek.value - 1]}."
+        }
+        Regex("^(?:сколько )?(?:еще )?(?:дней )?(?:осталось |остается )?до (" + WD_GEN.joinToString("|") + ")$").find(t)?.let { m ->
+            val target = WD_GEN.indexOf(m.groupValues[1]) + 1
+            var n = ((target - today.dayOfWeek.value) + 7) % 7
+            if (n == 0) n = 7
+            val left = if (plural(n.toLong(), "1", "2", "5") == "1") "остался" else "осталось"
+            return "До ${m.groupValues[1]} $left $n " + plural(n.toLong(), "день", "дня", "дней") + "."
+        }
+        return null
+    }
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
@@ -902,6 +924,7 @@ ${actionList()}${commandList()}"""
         worldTime(clause)?.let { return Step("say", it) }
         relDate(clause)?.let { return Step("say", it) }
         calInfo(clause)?.let { return Step("say", it) }
+        dateQ(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
         timerArg(tn)?.let { return Step("timer", it) }

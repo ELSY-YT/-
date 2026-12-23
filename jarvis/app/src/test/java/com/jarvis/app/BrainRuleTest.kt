@@ -196,6 +196,16 @@ class BrainRuleTest {
         assertNull(brain.calInfo("какой день недели завтра", d)); assertNull(brain.calInfo("таймер на 5 минут", d))
     }
 
+    @Test fun date_q() {
+        val d = java.time.LocalDate.of(2026, 12, 23)
+        assertEquals("31 декабря 2027 — пятница.", brain.dateQ("какой день недели 31 декабря 2027", d))
+        assertEquals("1 января 2026 — четверг.", brain.dateQ("какой день будет 1 января", d))
+        assertEquals("Такой даты нет.", brain.dateQ("какой день недели 31 июня", d))
+        assertEquals("До пятницы осталось 2 дня.", brain.dateQ("сколько дней до пятницы", d))
+        assertEquals("До среды осталось 7 дней.", brain.dateQ("сколько осталось до среды", d))
+        assertNull(brain.dateQ("какой день недели завтра", d)); assertNull(brain.dateQ("до выходных", d))
+    }
+
     @Test fun never_throws() {
         val junk = listOf("", " ", "?", "таймер на", "таймер на 99999999999 минут", "будильник на 99", "громкость 999999", "случайное число от 999999999 до 1",
             "сколько будет", "сколько будет * * *", "сколько будет 1/0", "скажи", "скажи скажи скажи время", "открой", "...", "джарвис",
