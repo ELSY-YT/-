@@ -91,6 +91,11 @@ class CommandStore(private val file: File) {
  */
 class Brain(private val store: CommandStore) {
 
+    /** «запомни, что ключи в ящике»: set by Jarvis; rules read it for «где ключи», Actions write it. */
+    var mem: MemStore? = null
+    /** Settings → «Утро и ночь»: «доброе утро» / «спокойной ночи» give a short summary instead of the plain built-in command. */
+    @Volatile var routines = true
+
     /** g = GBNF for the value, so "on/off" actions can only get on/off, times only HH:MM, and so on. */
     class Action(val name: String, val arg: String, val about: String, val g: String = "str")
 
@@ -184,7 +189,7 @@ class Brain(private val store: CommandStore) {
 
         fun isRecon(text: String): Boolean { val t = text.lowercase().replace('ё', 'е'); return RECON_WORDS.any { it in t } }
 
-        private val SPLIT = Regex("\\s+(?:и|потом|затем|а потом|после этого|а ещё|и ещё)\\s+|;|(?<!\\d),|,(?!\\d)")
+        private val SPLIT = Regex("\\s+(?:и потом|и затем|а потом|а затем|после этого|а ещё|и ещё|а еще|и еще|и|потом|затем)\\s+|;|(?<!\\d),|,(?!\\d)")
 
         fun hinted(text: String): Set<String> {
             val t = text.lowercase().replace('ё', 'е')
@@ -243,9 +248,15 @@ class Brain(private val store: CommandStore) {
                 "будильник на 7:30", "разбуди меня в 7 утра", "отмени таймер", "покажи таймеры", "покажи будильники"),
             "Звук и экран" to listOf("громкость 50", "громче / тише", "максимальная громкость", "выключи звук", "беззвучный режим",
                 "яркость 70", "ярче / темнее", "яркость на максимум", "включи фонарик", "включи не беспокоить"),
-            "Музыка" to listOf("пауза", "играй", "следующий трек", "предыдущий трек"),
+            "Музыка" to listOf("пауза", "играй", "следующий трек", "предыдущий трек", "включи музыку Queen", "включи песню Кино в спотифай"),
             "Приложения и связь" to listOf("открой ютуб", "открой сайт example.com", "загугли рецепт блинов", "позвони маме",
-                "настройки wifi", "настройки батареи", "сколько заряда"),
+                "напиши Маше в телеграм привет", "напиши маме в ватсап буду в 8", "смс папе перезвоню", "настройки wifi", "настройки батареи"),
+            "Дорога и карты" to listOf("маршрут до Красной площади", "как доехать до вокзала", "покажи на карте парк Горького"),
+            "Состояние телефона" to listOf("сколько заряда", "заряжается ли телефон", "сколько памяти свободно", "сколько оперативки занято",
+                "какой у меня Android", "какой wifi подключён"),
+            "Моя память" to listOf("запомни, что ключи в ящике", "где ключи?", "что ты помнишь", "забудь про ключи"),
+            "Утро и ночь" to listOf("доброе утро", "спокойной ночи"),
+            "Цепочки" to listOf("таймер на 5 минут и включи фонарик", "громкость 50 и следующий трек", "открой ютуб, потом сделай громче"),
             "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "скриншот", "заблокируй", "нажми Отправить", "введи привет"),
             "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
             "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
@@ -255,11 +266,11 @@ class Brain(private val store: CommandStore) {
             "Секундомер, единицы, даты" to listOf("запусти секундомер", "сколько прошло", "стоп секундомер", "переведи 10 км в мили",
                 "сколько фунтов в 5 кг", "30 градусов цельсия в фаренгейты", "100 футов в метры", "сколько минут в 2 часах", "3 литра в галлоны",
                 "сколько дней до 31 декабря", "сколько дней до нового года"),
-            "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь"),
+            "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь", "поставь таймер (спрошу, на сколько)"),
             "Разведка (нужен интернет)" to listOf("whois example.com", "проверь почту name@mail.ru", "поддомены example.com"),
         )
 
-        const val HELP_SAY = "Без модели я умею: время, таймеры, будильники и напоминания, секундомер, звук, яркость, фонарик, музыку, приложения, звонки, заметки, уведомления, калькулятор и перевод единиц. Полный список на экране."
+        const val HELP_SAY = "Без модели я умею: время, таймеры, будильники и напоминания, звук, яркость, фонарик, музыку, маршруты, звонки и сообщения, заметки и свою память, состояние телефона, утренний и вечерний обзор, калькулятор. Можно две команды через «и». Полный список на экране."
 
         fun plural(n: Long, one: String, few: String, many: String): String {
             val a = Math.abs(n) % 100; val b = a % 10
@@ -501,6 +512,7 @@ ${actionList()}${commandList()}"""
     fun isChat(text: String): Boolean {
         val t = clean(text)
         if (match(t) != null || rule(t) != null) return false
+        if (routines && routine(t) != null) return false
         val h = hinted(t)
         return h.isEmpty() || (CHAT_START.containsMatchIn(t) && h.all { it == "say" || it == "wait" })
     }
@@ -1005,15 +1017,188 @@ ${actionList()}${commandList()}"""
         return null
     }
 
+    // ---------- 4.9: smart routing ----------
+
+    /** A command that names the action but not its value: ask one short question, the answer completes the phrase. (regex, prefix, question) */
+    private val ASKS = listOf(
+        Triple(Regex("^(?:поставь|заведи|запусти|установи|сделай|включи|создай) таймер$|^засеки$"), "таймер на", "На сколько поставить таймер?"),
+        Triple(Regex("^(?:поставь|заведи|установи|включи|создай) будильник$|^разбуди меня$|^разбуди$"), "будильник на", "На какое время поставить будильник?"),
+        Triple(Regex("^(?:поставь |сделай |установи |измени |настрой )?громкость$"), "громкость", "Какую громкость поставить, от 0 до 100?"),
+        Triple(Regex("^(?:поставь |сделай |установи |измени |настрой )?яркость(?: экрана)?$"), "яркость", "Какую яркость поставить, от 0 до 100?"),
+        Triple(Regex("^(?:позвони|набери|вызови|позвонить|сделай звонок)$"), "позвони", "Кому позвонить?"),
+        Triple(Regex("^(?:напиши|отправь|пошли)(?: сообщение| смс| sms)?$"), "напиши", "Кому и где написать? Например: Маше в телеграм привет."),
+        Triple(Regex("^(?:открой|запусти)(?: приложение)?$"), "открой", "Что открыть?"),
+        Triple(Regex("^(?:проложи |построй |покажи )?маршрут$|^как (?:доехать|добраться|дойти|пройти|проехать)$"), "маршрут до", "Куда построить маршрут?"),
+        Triple(Regex("^(?:включи|поставь|найди) (?:песню|трек)$"), "включи песню", "Какую песню включить?"),
+        Triple(Regex("^запомни$|^запомни кое что$"), "запомни", "Что запомнить?"),
+    )
+
+    /** The answer to a question Jarvis asked («На сколько поставить таймер?» → «на 5 минут»), as one instant step, or null. */
+    fun resolveAsk(prefix: String, answer0: String): Step? {
+        var a = tidy(clean(answer0)).trim(' ', ',', '.', '!', '?')
+        if (a.isEmpty()) return null
+        if (norm(prefix).split(' ').last() in setOf("на", "до", "в", "к")) a = a.replace(Regex("^(?:на|до|в|во|к|ко)\\s+", RegexOption.IGNORE_CASE), "")
+        if (a.isEmpty()) return null
+        return rule("$prefix $a")
+    }
+
+    /** Model text that is junk (JSON pieces, one word over and over, no letters) is not read aloud. "" = junk. */
+    fun sane(s0: String): String {
+        val s = s0.trim()
+        if (s.length < 2) return ""
+        if (Regex("[{}\\[\\]]|\"a\"\\s*:|<\\||\\|>|\\\\u").containsMatchIn(s)) return ""
+        val letters = s.count { it.isLetter() }
+        if (letters < 2 || letters * 2 < s.length) return ""
+        if (Regex("(.)\\1{5,}").containsMatchIn(s)) return ""
+        val w = norm(s).split(' ').filter { it.isNotEmpty() }
+        if (w.size >= 6 && w.toSet().size * 3 <= w.size) return ""
+        return s
+    }
+
+    private val EXAMPLES = linkedMapOf("timer" to "таймер на 5 минут", "alarm" to "будильник на 7:30", "volume" to "громкость 50",
+        "brightness" to "яркость 70", "media" to "включи музыку Queen", "dial" to "позвони маме", "sms" to "напиши Маше в телеграм привет",
+        "flashlight" to "включи фонарик", "dnd" to "включи не беспокоить", "note" to "запиши заметку купить хлеб", "battery" to "сколько заряда",
+        "time" to "который час", "settings" to "настройки wifi", "open_app" to "открой ютуб", "web_search" to "найди погоду в Москве")
+
+    /** When neither a rule nor the model understood: a hint built from the words that were heard. */
+    fun fallback(text: String): String {
+        val h = hinted(clean(text))
+        val k = EXAMPLES.keys.firstOrNull { it in h }
+        return if (k != null) "Не до конца понял. Скажите, например: «${EXAMPLES[k]}»."
+        else "Не понял. Скажите иначе, или начните со слова «сам», и я попробую сделать это на экране."
+    }
+
+    // ---------- 4.9: morning and night ----------
+    private val R_MORNING = Regex("^(?:доброе утро|с добрым утром|всем доброе утро|я проснулся|я проснулась|утренний обзор)(?: джарвис)?$")
+    private val R_NIGHT = Regex("^(?:спокойной ночи|доброй ночи|я спать|я иду спать|я спать иду|я пошел спать|я пошла спать|пора спать|ночной режим)(?: джарвис)?$")
+
+    /** «доброе утро» -> "morning", «спокойной ночи» -> "night". */
+    fun routine(text: String): String? {
+        val t = norm(tidy(clean(text)))
+        return when { R_MORNING.matches(t) -> "morning"; R_NIGHT.matches(t) -> "night"; else -> null }
+    }
+
+    private fun builtinUnchanged(c: UserCommand) = CommandStore.DEFAULTS.any { it.name.equals(c.name, true) && it.steps == c.steps }
+
+    // ---------- 4.9: phone state ----------
+    private val R_STORAGE = Regex("^(?:сколько |какой |какая )?(?:у меня )?(?:свободной |свободного )?(?:памяти|места)(?: на телефоне| в телефоне)?(?: свободно| осталось| есть| занято)?(?: на телефоне| в телефоне)?$|^(?:свободная|свободное) (?:память|место)$|^сколько (?:свободно|осталось|занято) (?:памяти|места)(?: на телефоне| в телефоне)?$|^хватит ли места$")
+    private val R_RAM = Regex("^(?:сколько |какой |какая )?(?:у меня )?(?:свободной |занятой )?(?:оперативки|оперативной памяти|оперативка|оперативная память|озу|ram)(?: занято| свободно| осталось| используется| есть)?$|^сколько (?:занято|свободно|осталось) (?:оперативки|оперативной памяти|озу|ram)$")
+    private val R_ANDROID = Regex("^(?:какой|какая) (?:у меня )?(?:версия )?(?:андроид\\p{L}*|android)(?: у меня| на телефоне)?$|^версия (?:андроид\\p{L}*|android)$|^какой у меня (?:телефон|смартфон)$|^какая (?:у меня )?модель телефона$")
+    private val R_WIFI = Regex("^(?:к )?(?:какой|какому|какая|какое)(?: сети| сеть)? (?:wifi|wi fi|вайфа\\p{L}*|вай фа\\p{L}*)(?: сети| сеть)?(?: я| ты| телефон)?(?: подключен\\p{L}*)?(?: сейчас)?$|^(?:я )?подключен\\p{L}* (?:ли )?(?:к )?(?:wifi|wi fi|вайфаю|вай фаю|интернету|сети)$|^(?:есть ли|есть) (?:интернет|сеть)$|^интернет есть$|^какая сеть(?: подключена)?$")
+    private val R_CHARGING = Regex("^(?:заряжается ли(?: телефон| смартфон)?|телефон заряжается|заряжается телефон|заряжается|идет ли зарядка|идет зарядка|телефон на зарядке|на зарядке ли телефон|стоит ли на зарядке)$")
+
+    /** «сколько памяти свободно», «какой у меня андроид»… -> storage | ram | android | wifi | charging. */
+    fun phoneQ(t: String): String? = when {
+        R_CHARGING.matches(t) -> "charging"
+        R_RAM.matches(t) -> "ram"
+        R_STORAGE.matches(t) -> "storage"
+        R_ANDROID.matches(t) -> "android"
+        R_WIFI.matches(t) -> "wifi"
+        else -> null
+    }
+
+    // ---------- 4.9: messages, music, maps ----------
+    private val APPW = "(телеграм\\p{L}*|телеграмм\\p{L}*|телег\\p{L}*|тг|telegram|ватсап\\p{L}*|вотсап\\p{L}*|вацап\\p{L}*|ватцап\\p{L}*|whatsapp|смс|sms|эсэмэс\\p{L}*)"
+    private val VW = "(?:напиши|написать|отправь|отправить|пошли|скинь|черкни)(?: сообщение| сообщения)?"
+    private val R_MSG_A = Regex("^$VW (?:в|во|через|по) $APPW[,:]?\\s+([\\p{L}\\p{N}-]+)(?:[,:]?\\s+(.*))?$", RegexOption.IGNORE_CASE)
+    private val R_MSG_B = Regex("^$VW ([\\p{L}\\p{N}-]+) (?:в|во|через|по) $APPW(?:[,:]?\\s+(.*))?$", RegexOption.IGNORE_CASE)
+    private val R_MSG_C = Regex("^(?:(?:напиши|отправь|пошли|скинь) )?(?:смс|sms|эсэмэс\\p{L}*|сообщение)(?: для)? ([\\p{L}\\p{N}-]+)(?:[,:]?\\s+(.*))?$", RegexOption.IGNORE_CASE)
+    private val R_MSG_D = Regex("^(?:напиши|отправь|пошли|скинь) ([\\p{L}\\p{N}-]+) (?:смс|sms|эсэмэс\\p{L}*|сообщение)(?:[,:]?\\s+(.*))?$", RegexOption.IGNORE_CASE)
+    private val R_MSG_APPONLY = Regex("^$VW (?:в|во|через|по) $APPW$", RegexOption.IGNORE_CASE)
+
+    private fun appKey(w: String): String { val x = w.lowercase(); return when {
+        x.startsWith("тел") || x == "тг" || x == "telegram" -> "tg"
+        x.startsWith("ват") || x.startsWith("вот") || x.startsWith("вац") || x == "whatsapp" -> "wa"
+        else -> "sms" } }
+
+    private val NOT_WHO = setOf("мне", "что", "это", "текст", "сообщение", "письмо", "в", "на", "и")
+
+    /** «напиши Маше в телеграм привет как дела» -> msg tg|Маше|привет как дела; no text -> a question. Never sends by itself. */
+    fun msgStep(raw: String): Step? {
+        val s = raw.trim().trimEnd('.', '!')
+        R_MSG_APPONLY.find(s)?.let { m -> return Step("ask", s + "|Кому и что написать в " + appName(appKey(m.groupValues[1])) + "?") }
+        var app: String; var who: String; var text: String
+        val a = R_MSG_A.find(s); val b = R_MSG_B.find(s); val c = R_MSG_C.find(s); val d = R_MSG_D.find(s)
+        when {
+            b != null -> { who = b.groupValues[1]; app = appKey(b.groupValues[2]); text = b.groupValues[3] }
+            a != null -> { app = appKey(a.groupValues[1]); who = a.groupValues[2]; text = a.groupValues[3] }
+            c != null -> { app = "sms"; who = c.groupValues[1]; text = c.groupValues[2] }
+            d != null -> { app = "sms"; who = d.groupValues[1]; text = d.groupValues[2] }
+            else -> return null
+        }
+        if (who.lowercase() in NOT_WHO) return null
+        text = text.trim().trim(',', ':', ';', '—', '-', '«', '»', '"', ' ')
+        if (text.isEmpty()) return Step("ask", s + "|Что написать?")
+        return Step("msg", "$app|$who|$text")
+    }
+
+    fun appName(k: String) = when (k) { "tg" -> "Telegram"; "wa" -> "WhatsApp"; else -> "SMS" }
+
+    private val R_MUSIC = Regex("^(?:включи|вруби|поставь|запусти|сыграй|играй|найди|хочу послушать|давай послушаем)(?: мне)? (?:музыку|музон|песню|песни|трек|треки|альбом|плейлист|группу|исполнителя)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val R_MUSIC_IN = Regex("^(?:включи|вруби|поставь|найди|запусти) (.+?) (?:в|на|во) (спотифа\\p{L}*|spotify|яндекс музык\\p{L}*|ютуб музык\\p{L}*|youtube music|ютубе|ютуб|youtube)$", RegexOption.IGNORE_CASE)
+    private val MUSIC_NOT = Regex("^(?:по)?(?:громче|тише)$|^(?:на )?паузу$|^дальше$|^(?:с )?начала$|^громче$")
+
+    /** «включи музыку Queen» -> music Queen; «включи Кино в спотифай» -> music Кино|spotify. */
+    fun musicStep(raw: String): Step? {
+        val s = raw.trim().trimEnd('.', '!', '?')
+        R_MUSIC_IN.find(s)?.let { m ->
+            val app = m.groupValues[2].lowercase().let { when { it.startsWith("спот") || it == "spotify" -> "spotify"; "муз" in it || "music" in it -> "ytmusic"; else -> "youtube" } }
+            val q = m.groupValues[1].replace(Regex("^(?:музыку|песню|песни|трек|альбом|плейлист|группу)\\s*", RegexOption.IGNORE_CASE), "").trim()
+            return Step("music", "$q|$app")
+        }
+        val m = R_MUSIC.find(s) ?: return null
+        val q = m.groupValues[1].trim()
+        if (MUSIC_NOT.matches(norm(q))) return null
+        return Step("music", q)
+    }
+
+    private val R_ROUTE = Regex("^(?:проложи |построй |покажи |сделай )?(?:маршрут|путь|дорогу)(?: мне)? (?:до|в|во|к|ко|на) (.+)$|^как (?:мне )?(?:доехать|добраться|дойти|пройти|проехать)(?: мне)? (?:до|в|во|к|ко|на) (.+)$|^(?:поехали|вези меня|отвези меня|едем|навигатор) (?:до|в|во|к|на) (.+)$", RegexOption.IGNORE_CASE)
+    private val R_MAP = Regex("^(?:покажи|найди|открой|где) (?:на карте|на картах) (.+)$|^(?:покажи|найди) (.+?) на карте$", RegexOption.IGNORE_CASE)
+
+    fun placeStep(raw: String): Step? {
+        val s = raw.trim().trimEnd('.', '!', '?')
+        R_ROUTE.find(s)?.let { m -> val d = (1..3).map { m.groupValues[it] }.first { it.isNotEmpty() }.trim(); if (d.isNotEmpty()) return Step("route", d) }
+        R_MAP.find(s)?.let { m -> val d = (1..2).map { m.groupValues[it] }.first { it.isNotEmpty() }.trim(); if (d.isNotEmpty()) return Step("map", d) }
+        return null
+    }
+
+    // ---------- 4.9: personal memory ----------
+    private val R_MEM_PUT = Regex("^(?:запомни|запомните|запиши себе|заруби себе на носу)[,:]?\\s+(?:что\\s+|то что\\s+|,\\s*что\\s+)?(.+)$", RegexOption.IGNORE_CASE)
+    private val R_MEM_LIST = Regex("^(?:что ты (?:помнишь|запомнил|запомнила|знаешь обо мне|обо мне знаешь|помнишь обо мне|про меня знаешь)|покажи (?:что|все что) (?:ты )?(?:запомнил|помнишь)|твоя память|что в памяти|что ты еще помнишь)$")
+    private val R_MEM_FORGET = Regex("^(?:забудь|забудьте|сотри из памяти|удали из памяти)(?: пожалуйста)?[,:]?\\s+(?:про |о |об |что |то что )?(.+)$")
+    private val R_MEM_ASK = Regex("^(?:а )?(?:где(?: же)?|куда я (?:положил|положила|поставил|поставила|дел|дела|спрятал|спрятала|оставил|оставила|припарковал|припарковала)|(?:ты )?помнишь (?:где|что|куда|какой|какая|какое)|что я (?:говорил|говорила|просил запомнить|просила запомнить) (?:про|о|об)|напомни (?:где|что|куда|какой|какая|какое))\\s+(.+)$")
+    private val PERSONAL = Regex("\\b(?:мои|мой|моя|мое|моих|я|мне|свои|свой)\\b")
+
+    /** «где ключи» / «куда я положил паспорт»: the remembered fact, «not told» for a personal question, or null (then the model answers). */
+    fun memAsk(t: String): Step? {
+        val m = R_MEM_ASK.find(t) ?: return null
+        val q = m.groupValues[1]
+        val f = mem?.find(q)
+        if (f != null) return Step("say", "Вы просили запомнить: ${f.text}.")
+        if (mem != null && (PERSONAL.containsMatchIn(t) || t.startsWith("напомни ") || "помнишь" in t || t.startsWith("куда я"))) {
+            val what = MemStore.words(q).joinToString(" ").ifEmpty { "это" }
+            return Step("say", "Про $what вы мне ничего не говорили. Скажите: запомни, что …")
+        }
+        return null
+    }
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
         val clause = tidy(clause0)
         val t0 = norm(clause)
+        // «напомни, где ключи» / «где мои ключи»: the user's own memory, before reminders take «напомни»
+        memAsk(t0)?.let { return it }
         // reminders first: their text may hold any words ("напомни через час проверить почту")
         if (Regex("^(?:покажи |прочитай |назови |озвучь )?(?:мои |все )?напоминания$|^какие (?:у меня )?(?:есть )?напоминания$|^есть (?:ли )?напоминания$").matches(t0)) return Step("reminders", "list")
         if (Regex("^(?:отмени|удали|убери|сбрось|очисти|выключи) (?:мои |все )?(?:мои |все )?напоминани[ея]$").matches(t0)) return Step("reminders", "cancel")
-        remindArgCased(clause)?.let { return if (it.isEmpty()) Step("say", "Скажите, когда напомнить. Например: напомни через 10 минут выключить плиту.") else Step("remind", it) }
+        remindArgCased(clause)?.let {
+            if (it.isNotEmpty()) return Step("remind", it)
+            // no time yet: ask, and the answer («через 10 минут») completes the same phrase
+            val base = clause.trim().trim(' ', ',', '.', '!', '?')
+            val bare = Regex("^напомни(?:те)?(?: мне| нам)?$").matches(t0)
+            return Step("ask", base + "|" + if (bare) "О чём и когда напомнить?" else "Скажите, когда напомнить. Например: через 10 минут или завтра в 9.")
+        }
         if (isRecon(clause)) reconTarget(clause)?.let { target ->
             val lc = clause.lowercase()
             val mode = when {
@@ -1033,6 +1218,16 @@ ${actionList()}${commandList()}"""
         val tn = numify(t)          // "пять минут" -> "5 минут", only for the number rules below
         val raw = clause.trim()
         if (R_HELP.matches(t)) return Step("help", "")
+        ASKS.firstOrNull { it.first.matches(t) }?.let { return Step("ask", it.second + "|" + it.third) }
+        msgStep(raw)?.let { return it }
+        R_MEM_PUT.find(raw)?.let { m ->
+            val n = norm(m.groupValues[1])
+            if (!n.startsWith("команд") && n !in setOf("видео", "экран", "звук", "голос", "заметку", "это")) return Step("mem_put", m.groupValues[1].trim().trim(',', '.', '!', ' '))
+        }
+        if (R_MEM_LIST.matches(t)) mem?.let { return Step("say", it.say()) }
+        R_MEM_FORGET.find(t)?.let { m -> if (!m.groupValues[1].startsWith("команд")) return Step("mem_forget", m.groupValues[1]) }
+        musicStep(raw)?.let { return it }
+        placeStep(raw)?.let { return it }
         Regex("^(?:нажми|тапни|кликни|ткни)(?: на)?(?: кнопку)? (.+)$").find(t)?.let { return Step("tap", it.groupValues[1]) }
         Regex("^(?:напечатай|введи|впиши) (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("type", it.groupValues[1]) }
         Regex("^(?:скажи|произнеси) (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
@@ -1041,11 +1236,12 @@ ${actionList()}${commandList()}"""
             calc(rest)?.let { return Step("say", it) }
             worldTime(rest)?.let { return Step("say", it) }
             convert(rest)?.let { return Step("say", it) }
-            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs", "days_to", "stopwatch", "reminders") }?.let { return it }
+            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs", "days_to", "stopwatch", "reminders", "phone") }?.let { return it }
+            memAsk(norm(rest))?.let { return it }
             return Step("say", rest)
         }
         Regex("^(?:позвони|набери|вызови)(?: на)?(?: номер)? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("dial", it.groupValues[1].trim()) }
-        Regex("^(?:запиши заметку|добавь заметку|сделай заметку|создай заметку|запиши в заметки|заметка|запомни|запиши)[:,]? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
+        Regex("^(?:запиши заметку|добавь заметку|сделай заметку|создай заметку|запиши в заметки|заметка|запиши)[:,]? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
             val n = m.groupValues[1].trim()
             if (norm(n) !in setOf("видео", "экран", "звук", "голос", "заметку")) return Step("note", n)
         }
@@ -1092,6 +1288,7 @@ ${actionList()}${commandList()}"""
             if (y < x) { val s = x; x = y; y = s }
             return Step("say", kotlin.random.Random.nextLong(x, y + 1).toString())
         }
+        phoneQ(t)?.let { return Step("phone", it) }
         return when {
             Regex("^(?:включи|вруби|зажги) (?:фонарик|фонарь|свет)$|^(?:фонарик|фонарь)(?: включи)?$").matches(t) -> Step("flashlight", "on")
             Regex("^(?:выключи|выруби|погаси|отключи|убери) (?:фонарик|фонарь|свет)$|^(?:фонарик|фонарь) выключи$").matches(t) -> Step("flashlight", "off")
@@ -1144,14 +1341,15 @@ ${actionList()}${commandList()}"""
         }
     }
 
-    private val FREE_TEXT = setOf("sms", "note", "type", "say", "web_search", "browser_search", "recon")
+    private val FREE_TEXT = setOf("sms", "note", "type", "say", "web_search", "browser_search", "recon", "msg", "mem_put")
 
     /**
      * Splits "открой ютуб и сделай громче" into parts. A free-text action keeps the rest of the phrase as it was said
      * ("напиши Саше: привет и как дела"), unless the part is an instant command ("скажи время и включи фонарик").
+     * A tail that is neither a command nor hints at one («…и молоко») stays glued to a part the model will read anyway.
      */
     fun split(text: String): List<String> {
-        val out = mutableListOf<String>()
+        val out = mutableListOf<IntRange>()
         var pos = 0
         val cuts = SPLIT.findAll(text).toList()
         for (k in 0..cuts.size) {
@@ -1159,17 +1357,32 @@ ${actionList()}${commandList()}"""
             val end = m?.range?.first ?: text.length
             val p = text.substring(pos, end).trim()
             if (p.isNotEmpty()) {
+                val from = pos + text.substring(pos, end).indexOf(p)
                 val rest = if (m != null) text.substring(m.range.last + 1).trim() else ""
                 val r = rule(p)
-                if (rest.isNotEmpty() && r?.a == "remind") { out.add(text.substring(pos).trim()); break }
+                val whole = from until text.length
+                if (rest.isNotEmpty() && (r?.a == "remind" || (r?.a == "ask" && norm(p).startsWith("напомн")))) { out.add(whole); break }
                 if (rest.isNotEmpty() && hinted(p).any { it in FREE_TEXT } && (r == null || r.a in FREE_TEXT) && !(r?.a == "say" && calc(p) != null)) {
-                    out.add(text.substring(pos).trim()); break
+                    out.add(whole); break
                 }
-                out.add(p)
+                out.add(from until from + p.length)
             }
             pos = m?.let { it.range.last + 1 } ?: text.length
         }
-        return out.take(6)
+        // glue a hint-less, rule-less tail to a rule-less part before it: the model gets the whole thought, not two halves
+        val merged = mutableListOf<IntRange>()
+        for (rg in out) {
+            val prev = merged.lastOrNull()
+            val cur = text.substring(rg.first, rg.last + 1)
+            if (prev != null) {
+                val pv = text.substring(prev.first, prev.last + 1)
+                if (rule(cur) == null && match(cur) == null && hinted(cur).isEmpty() && rule(pv) == null && match(pv) == null) {
+                    merged[merged.size - 1] = prev.first..rg.last; continue
+                }
+            }
+            merged.add(rg)
+        }
+        return merged.map { text.substring(it.first, it.last + 1).trim() }.filter { it.isNotEmpty() }.take(6)
     }
 
     /** The whole decision for one phrase. llm(prompt, grammar) returns the model's raw JSON or throws. */
@@ -1185,6 +1398,8 @@ ${actionList()}${commandList()}"""
         }
         if (isCreate(text)) return runCatching { parseCreate(llm(promptCreate(text), grammarCreate(text))) }
             .getOrElse { if (it is IllegalStateException) throw it else Plan(emptyList(), "Не понял, из каких действий собрать команду.") }
+        // «доброе утро» / «спокойной ночи»: the summary, unless the user changed that built-in command to their own steps
+        if (routines) routine(text)?.let { r -> val m = match(text); if (m == null || builtinUnchanged(m)) return Plan(listOf(Step("routine", r)), "") }
         match(text)?.let { return Plan(listOf(Step("run", it.name)), "", matched = it.name) }
 
         // one small decision per part: a 0.5b model gets single steps right far more often than whole chains
@@ -1196,8 +1411,9 @@ ${actionList()}${commandList()}"""
             // a broken or cut-off JSON from the model is "not understood", not a crash
             val p = runCatching { parseDo(llm(promptDo(part), grammarDo(part, 1))) }
                 .getOrElse { if (it is IllegalStateException) throw it else Plan(emptyList(), "") }
-            steps.addAll(p.steps)
-            if (p.say.isNotBlank()) says.add(p.say.trim())
+            // junk from a small model (JSON bits, a word on repeat) is dropped, not read aloud
+            steps.addAll(p.steps.filter { it.a != "say" || sane(it.v).isNotEmpty() })
+            sane(p.say).takeIf { it.isNotEmpty() }?.let { says.add(it) }
         }
         val say = if (steps.isEmpty() || says.size <= 1) says.joinToString(" ") else ""
         return Plan(steps, say)

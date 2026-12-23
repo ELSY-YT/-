@@ -95,7 +95,7 @@ class BrainRuleTest {
     @Test fun help_notes_screen() {
         eq("что ты умеешь", "help"); eq("помощь", "help"); eq("Джарвис, что ты умеешь?", "help")
         eq("какие есть команды", "help")
-        eq("запиши заметку купить хлеб", "note купить хлеб"); eq("запомни ключи в ящике", "note ключи в ящике"); eq("прочитай заметки", "read_notes")
+        eq("запиши заметку купить хлеб", "note купить хлеб"); eq("запомни ключи в ящике", "mem_put ключи в ящике"); eq("прочитай заметки", "read_notes")
         eq("прочитай уведомления", "read_notifs"); eq("назад", "screen back"); eq("домой", "screen home"); eq("сделай скриншот", "screen screenshot")
         eq("скажи привет", "say привет"); eq("нажми на кнопку отправить", "tap отправить")
     }
@@ -133,7 +133,7 @@ class BrainRuleTest {
         eq("напомни сходить в магазин через 2 часа", "remind in:7200|сходить в магазин")
         eq("Джарвис, напомни, пожалуйста, через 10 минут выключить плиту", "remind in:600|выключить плиту")
         eq("напомни через час проверить почту name@mail.ru", "remind in:3600|проверить почту name@mail.ru")   // 4.7: the text keeps the user's spelling
-        assertTrue(r("напомни купить хлеб")!!.startsWith("say Скажите, когда"))
+        assertTrue(r("напомни купить хлеб")!!.startsWith("ask напомни купить хлеб|Скажите, когда"))
         eq("покажи напоминания", "reminders list"); eq("мои напоминания", "reminders list"); eq("какие у меня напоминания", "reminders list")
         eq("отмени напоминания", "reminders cancel"); eq("удали все напоминания", "reminders cancel"); eq("отмени напоминание", "reminders cancel")
         assertEquals(listOf("напомни через 10 минут выключить плиту и позвонить маме"), brain.split("напомни через 10 минут выключить плиту и позвонить маме"))
@@ -251,7 +251,7 @@ class BrainRuleTest {
         eq("напомни через 10 минут позвонить Саше", "remind in:600|позвонить Саше")
         eq("Напомни в 7 вечера забрать Диму из школы", "remind at:19:00|забрать Диму из школы")
         eq("напомни купить хлеб завтра в 9", "remind at+1:09:00|купить хлеб")
-        assertTrue(r("напомни купить молоко в 2 магазинах")!!.startsWith("say Скажите, когда"))   // «в 2 магазинах» is not a time
+        assertTrue(r("напомни купить молоко в 2 магазинах")!!.startsWith("ask напомни купить молоко в 2 магазинах|Скажите, когда"))   // «в 2 магазинах» is not a time
         assertEquals("in:600|позвонить маме", brain.remindArg("напомни через 10 минут позвонить маме"))
     }
 
@@ -309,5 +309,142 @@ class BrainRuleTest {
         for (s in junk) brain.rule(s)
         for (s in junk) brain.split(s)
         assertNotNull(Brain.HELP.firstOrNull())
+    }
+    // ---------- 4.9 ----------
+
+    @Test fun ask_when_half_said() {
+        eq("поставь таймер", "ask таймер на|На сколько поставить таймер?")
+        eq("поставь будильник", "ask будильник на|На какое время поставить будильник?")
+        eq("громкость", "ask громкость|Какую громкость поставить, от 0 до 100?")
+        eq("позвони", "ask позвони|Кому позвонить?"); eq("открой", "ask открой|Что открыть?"); eq("маршрут", "ask маршрут до|Куда построить маршрут?")
+        assertEquals("напомни|О чём и когда напомнить?", brain.rule("напомни")!!.v)
+        // the answer completes the phrase
+        assertEquals(Step("timer", "5"), brain.resolveAsk("таймер на", "на 5 минут"))
+        assertEquals(Step("timer", "10"), brain.resolveAsk("таймер на", "десять минут"))
+        assertEquals(Step("alarm", "07:00"), brain.resolveAsk("будильник на", "в 7 утра"))
+        assertEquals(Step("volume", "40"), brain.resolveAsk("громкость", "40"))
+        assertEquals(Step("dial", "маме"), brain.resolveAsk("позвони", "маме"))
+        assertEquals(Step("open_app", "ютуб"), brain.resolveAsk("открой", "ютуб"))
+        assertEquals(Step("route", "вокзала"), brain.resolveAsk("маршрут до", "до вокзала"))
+        assertEquals(Step("remind", "in:600|купить хлеб"), brain.resolveAsk("напомни купить хлеб", "через 10 минут"))
+        assertEquals(Step("remind", "at+1:09:00|купить хлеб"), brain.resolveAsk("напомни купить хлеб", "завтра в 9"))
+        assertNull(brain.resolveAsk("таймер на", "")); assertNull(brain.resolveAsk("таймер на", "не знаю"))
+        // the plain words still do what they did
+        eq("таймер", "clock timers"); eq("будильник", "clock alarms"); eq("включи музыку", "media play")
+    }
+
+    @Test fun junk_answers_and_fallback() {
+        assertEquals("", brain.sane("")); assertEquals("", brain.sane("{\"a\":\"say\"")); assertEquals("", brain.sane("...!!!"))
+        assertEquals("", brain.sane("да да да да да да да да да")); assertEquals("", brain.sane("ааааааааа"))
+        assertEquals("Сделал тише.", brain.sane("Сделал тише.")); assertEquals("Готово", brain.sane(" Готово "))
+        assertTrue(brain.fallback("поставь что-то на таймер как-нибудь").contains("таймер на 5 минут"))
+        assertTrue(brain.fallback("абракадабра").startsWith("Не понял"))
+        // the model gave junk: no junk is said, and the plan is empty (Jarvis then says the fallback)
+        val p = brain.think("сделай что-нибудь красивое с экраном") { _, _ -> "{\"steps\":[{\"a\":\"say\",\"v\":\"}}}}\"}],\"say\":\"ааааааааааа\"}" }
+        assertTrue(p.steps.isEmpty()); assertEquals("", p.say)
+    }
+
+    @Test fun chains() {
+        assertEquals(listOf("поставь таймер на 5 минут", "включи фонарик"), brain.split("поставь таймер на 5 минут и включи фонарик"))
+        assertEquals(listOf("громкость 50", "следующий трек"), brain.split("громкость 50 и следующий трек"))
+        assertEquals(listOf("открой ютуб", "сделай громче"), brain.split("открой ютуб потом сделай громче"))
+        assertEquals(listOf("включи фонарик", "яркость 30"), brain.split("включи фонарик затем яркость 30"))
+        assertEquals(listOf("сделай громче", "включи фонарик"), brain.split("сделай громче и потом включи фонарик"))
+        // free text keeps its «и»
+        assertEquals(listOf("запиши заметку купить хлеб и молоко"), brain.split("запиши заметку купить хлеб и молоко"))
+        assertEquals(listOf("запомни что ключи и паспорт в ящике"), brain.split("запомни что ключи и паспорт в ящике"))
+        assertEquals(listOf("напиши Маше в телеграм привет и как дела"), brain.split("напиши Маше в телеграм привет и как дела"))
+        assertEquals(listOf("напомни купить хлеб и молоко"), brain.split("напомни купить хлеб и молоко"))
+        // a hint-less tail stays with the model-bound part
+        assertEquals(listOf("расскажи про кошек и собак"), brain.split("расскажи про кошек и собак"))
+        val steps = brain.think("поставь таймер на 5 минут и включи фонарик") { _, _ -> error("no model") }.steps
+        assertEquals(listOf(Step("timer", "5"), Step("flashlight", "on")), steps)
+    }
+
+    @Test fun messages() {
+        eq("напиши Маше в телеграм привет как дела", "msg tg|Маше|привет как дела")
+        eq("напиши в ватсап маме буду в 8", "msg wa|маме|буду в 8")
+        eq("отправь сообщение Саше в WhatsApp: скоро буду", "msg wa|Саше|скоро буду")
+        eq("смс папе перезвоню позже", "msg sms|папе|перезвоню позже")
+        eq("напиши смс Диме привет", "msg sms|Диме|привет"); eq("отправь маме смс привет", "msg sms|маме|привет")
+        eq("напиши Маше в телеграм", "ask напиши Маше в телеграм|Что написать?")
+        eq("напиши в телеграм", "ask напиши в телеграм|Кому и что написать в Telegram?")
+        eq("напиши", "ask напиши|Кому и где написать? Например: Маше в телеграм привет.")
+        assertEquals(Step("msg", "tg|Маше|привет"), brain.resolveAsk("напиши Маше в телеграм", "привет"))
+        assertNull(brain.msgStep("напиши стих про осень")); assertNull(brain.msgStep("напиши заметку"))
+    }
+
+    @Test fun music_and_maps() {
+        eq("включи музыку Queen", "music Queen"); eq("поставь песню Кино группа крови", "music Кино группа крови")
+        eq("включи Кино в спотифай", "music Кино|spotify"); eq("найди песню Believer на ютубе", "music Believer|youtube")
+        eq("включи музыку", "media play"); assertTrue(r("включи музыку погромче")?.startsWith("music") != true)
+        eq("маршрут до Красной площади", "route Красной площади"); eq("как доехать до вокзала", "route вокзала")
+        eq("проложи маршрут в Шереметьево", "route Шереметьево"); eq("как добраться до улицы Ленина 5", "route улицы Ленина 5")
+        eq("покажи на карте парк Горького", "map парк Горького")
+        eq("открой ютуб", "open_app ютуб")
+    }
+
+    @Test fun phone_state() {
+        eq("сколько памяти свободно", "phone storage"); eq("сколько свободного места", "phone storage"); eq("сколько места осталось на телефоне", "phone storage")
+        eq("сколько оперативки занято", "phone ram"); eq("сколько оперативной памяти свободно", "phone ram")
+        eq("какой у меня андроид", "phone android"); eq("какая версия android", "phone android"); eq("какой у меня Android", "phone android")
+        eq("какой wifi подключён", "phone wifi"); eq("к какому вайфаю я подключен", "phone wifi"); eq("есть ли интернет", "phone wifi")
+        eq("заряжается ли телефон", "phone charging"); eq("телефон заряжается", "phone charging")
+        eq("скажи сколько памяти свободно", "phone storage")
+        eq("сколько заряда", "battery"); eq("настройки wifi", "settings wifi"); eq("включи вайфай", "settings wifi")
+    }
+
+    @Test fun personal_memory() {
+        val m = MemStore(File(dir, "memory.json")); brain.mem = m
+        eq("запомни, что ключи в ящике", "mem_put ключи в ящике"); eq("Запомни что машина на 3 уровне", "mem_put машина на 3 уровне")
+        eq("запомни команду кино", null)   // teaching a command is not a memory
+        assertEquals("ключи в ящике", m.put("ключи в ящике", 1)); m.put("паспорт в синей папке", 2)
+        eq("где ключи", "say Вы просили запомнить: ключи в ящике."); eq("где мои ключи?", "say Вы просили запомнить: ключи в ящике.")
+        eq("куда я положил паспорт", "say Вы просили запомнить: паспорт в синей папке.")
+        eq("напомни где паспорт", "say Вы просили запомнить: паспорт в синей папке.")
+        eq("ты помнишь где ключи", "say Вы просили запомнить: ключи в ящике.")
+        assertTrue(r("где мои очки")!!.startsWith("say Про очки вы мне ничего не говорили"))
+        assertNull(r("где находится Эйфелева башня"))   // not about the user: the model or the web answers
+        m.put("ключи на столе", 3); assertEquals(2, m.all().size)   // the same thing: replaced
+        eq("где ключей", "say Вы просили запомнить: ключи на столе.")
+        assertTrue(r("что ты помнишь")!!.startsWith("say Я помню: ключи на столе; паспорт в синей папке"))
+        eq("забудь про ключи", "mem_forget ключи"); assertEquals(1, m.forget("ключи")); assertEquals(1, m.all().size)
+        eq("забудь всё", "mem_forget все"); assertEquals(1, m.forget("все")); assertEquals(0, m.all().size)
+        assertTrue(MemStore(File(dir, "memory.json")).all().isEmpty())
+        m.put("код от домофона 1234", 4); assertEquals("код от домофона 1234", MemStore(File(dir, "memory.json")).find("какой код от домофона")?.text)
+        brain.mem = null
+    }
+
+    @Test fun morning_and_night() {
+        assertEquals("morning", brain.routine("доброе утро")); assertEquals("morning", brain.routine("Джарвис, доброе утро"))
+        assertEquals("night", brain.routine("спокойной ночи")); assertEquals("night", brain.routine("я спать"))
+        assertNull(brain.routine("режим сна")); assertNull(brain.routine("доброе утро всем в чате"))
+        val boom: (String, String) -> String = { _, _ -> error("no model") }
+        assertEquals(listOf(Step("routine", "morning")), brain.think("доброе утро", boom).steps)
+        assertEquals(listOf(Step("routine", "night")), brain.think("спокойной ночи", boom).steps)
+        assertEquals("режим сна", brain.think("режим сна", boom).matched)   // the command name still runs the command
+        assertTrue(!brain.isChat("доброе утро"))
+        brain.routines = false
+        assertEquals("доброе утро", brain.think("доброе утро", boom).matched)
+        brain.routines = true
+        // a built-in the user changed is theirs: it runs as they made it
+        val d2 = Files.createTempDirectory("jarvis2").toFile(); val st = CommandStore(File(d2, "commands.json"))
+        st.put(UserCommand("доброе утро", listOf("доброе утро"), listOf(Step("say", "Подъём"))))
+        assertEquals("доброе утро", Brain(st).think("доброе утро", boom).matched)
+    }
+
+    @Test fun history_keeps_last() {
+        val h = History(File(dir, "history.json"), 3)
+        listOf("раз", "два", "два", "три", "четыре").forEach { h.add(it) }
+        assertEquals(listOf("два", "три", "четыре"), h.all())
+        assertEquals(listOf("два", "три", "четыре"), History(File(dir, "history.json"), 3).all())
+    }
+
+    @Test fun never_throws_49() {
+        val junk = listOf("напиши", "напиши в", "напиши в телеграм", "смс", "смс маме", "включи музыку ", "маршрут до", "как доехать до",
+            "запомни", "запомни что", "забудь", "забудь про", "где", "где мои", "сколько памяти", "какой wifi", "доброе утро доброе утро")
+        brain.mem = MemStore(File(dir, "m2.json"))
+        for (s in junk) { brain.rule(s); brain.split(s); brain.resolveAsk("таймер на", s); brain.fallback(s) }
+        brain.mem = null
     }
 }
