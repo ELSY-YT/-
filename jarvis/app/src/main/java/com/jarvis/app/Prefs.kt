@@ -22,6 +22,8 @@ class Prefs(private val file: File) {
     var wake = false                       // wait for the word «Джарвис»
     var followUp = true                    // after an answer, listen a few seconds for a follow-up without the wake word
     var idleMin = 10                       // free the model from RAM after N idle minutes, 0 = keep it
+    var routines = true                    // «доброе утро» / «спокойной ночи» give a short summary
+    var nightDim = false                   // «спокойной ночи» also turns the brightness down
 
     init { load() }
 
@@ -37,6 +39,7 @@ class Prefs(private val file: File) {
             voiceName = o.optString("voiceName", voiceName); ttsEngine = o.optString("ttsEngine", ttsEngine); sir = o.optBoolean("sir", sir)
             wake = o.optBoolean("wake", wake); readNotifs = o.optBoolean("readNotifs", readNotifs)
             followUp = o.optBoolean("followUp", followUp); idleMin = o.optInt("idleMin", idleMin).coerceIn(0, 240)
+            routines = o.optBoolean("routines", routines); nightDim = o.optBoolean("nightDim", nightDim)
         }
     }
 
@@ -44,7 +47,7 @@ class Prefs(private val file: File) {
         .put("nCtx", nCtx).put("ollamaUrl", ollamaUrl).put("ollamaModel", ollamaModel).put("speak", speak).put("handsSteps", handsSteps)
         .put("voicePitch", voicePitch.toDouble()).put("voiceRate", voiceRate.toDouble()).put("voiceName", voiceName)
         .put("ttsEngine", ttsEngine).put("sir", sir).put("wake", wake).put("readNotifs", readNotifs)
-        .put("followUp", followUp).put("idleMin", idleMin)
+        .put("followUp", followUp).put("idleMin", idleMin).put("routines", routines).put("nightDim", nightDim)
 
     @Synchronized fun save() { file.parentFile?.mkdirs(); file.writeText(toJson().toString(1)) }
 
@@ -68,6 +71,8 @@ class Prefs(private val file: File) {
             "readNotifs" -> readNotifs = value == "true"
             "followUp" -> followUp = value == "true"
             "idleMin" -> value.toIntOrNull()?.let { idleMin = it.coerceIn(0, 240) }
+            "routines" -> routines = value == "true"
+            "nightDim" -> nightDim = value == "true"
         }
         save()
     }

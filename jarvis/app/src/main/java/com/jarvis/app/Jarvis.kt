@@ -20,6 +20,8 @@ object Jarvis {
     lateinit var models: Models; private set
     lateinit var actions: Actions; private set
     private lateinit var brain: Brain
+    lateinit var memory: MemStore; private set
+    lateinit var history: History; private set
     private lateinit var hands: Hands
     private lateinit var app: Context
     private var tts: TextToSpeech? = null
@@ -46,7 +48,13 @@ object Jarvis {
         store = CommandStore(File(app.filesDir, "commands.json"))
         models = Models(File(app.filesDir, "models"), prefs)
         brain = Brain(store)
+        memory = MemStore(File(app.filesDir, "memory.json"))
+        history = History(File(app.filesDir, "history.json"))
+        brain.mem = memory
         actions = Actions(app, store) { say(it) }
+        actions.mem = memory
+        actions.nightDim = { prefs.nightDim }
+        actions.onAsk = { prefix, question -> asked = prefix; askedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
         actions.research = { kind, v -> if (kind == "web") webAnswer(v) else recon(v) }
         actions.onHelp = { emit("help") }
         actions.onSuggest = { step, question -> suggested = step; suggestedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
@@ -187,14 +195,17 @@ object Jarvis {
     // «Не нашёл X, ближе всего Y — открыть?»: the step waiting for «да»
     @Volatile private var suggested: Step? = null
     @Volatile private var suggestedAt = 0L
-    private val YES_STEP = setOf("открой", "открывай", "звони", "позвони", "набери", "конечно", "да давай", "да открой", "да позвони", "верно", "правильно")
+    // «На сколько поставить таймер?»: the phrase waiting for its missing part
+    @Volatile private var asked: String? = null
+    @Volatile private var askedAt = 0L
+    private val YES_STEP = setOf("отправь", "отправляй", "пиши", "открой черновик", "да отправь", "да напиши", "открой", "открывай", "звони", "позвони", "набери", "конечно", "да давай", "да открой", "да позвони", "верно", "правильно")
 
     /** A streamed model answer: each finished sentence is spoken at once, the full text is shown and remembered. */
     private fun speakAnswer(prompt: String, maxTokens: Int): String {
         val ss = SentenceStream(3)
         var spoke = false
         fun part(s: String) {
-            val c = brain.calmPart(s)
+            val c = brain.sane(brain.calmPart(s))
             if (c.isBlank() || actions.stopped) return
             spoke = true
             if (prefs.speak && ttsReady) tts?.speak(c, TextToSpeech.QUEUE_ADD, null, "s" + System.nanoTime())
@@ -204,7 +215,7 @@ object Jarvis {
             !ss.done && !actions.stopped
         }
         ss.finish(raw)?.let { part(it) }
-        val a = brain.calm(raw)
+        val a = brain.calm(raw).let { if (brain.sane(it).isEmpty()) "Прошу прощения, сэр, не смог сформулировать ответ. Спросите, пожалуйста, иначе." else it }
         if (!spoke) { say(a); return a }
         emit("say", "text" to a)
         lastSaid = a
@@ -235,6 +246,7 @@ object Jarvis {
         val free = synchronized(this) { if (busy) false else { busy = true; true } }
         if (!free) { emit("error", "text" to "Я ещё выполняю прошлую задачу. Скажите «стоп» или нажмите «Стоп», если надо прервать."); return }
         emit("user", "text" to t)
+        runCatching { history.add(t) }
         emit("busy", "on" to true)
         followAt = 0L
         main.removeCallbacks(idleR)
@@ -244,7 +256,14 @@ object Jarvis {
                 val p = pending
                 val sg = suggested?.takeIf { android.os.SystemClock.elapsedRealtime() - suggestedAt < 90_000 }
                 suggested = null
+                brain.routines = prefs.routines
+                // the answer to «На сколько поставить таймер?»: «на 5 минут» completes the asked phrase (a full command of its own wins)
+                val ak = asked?.takeIf { android.os.SystemClock.elapsedRealtime() - askedAt < 60_000 }
+                asked = null
+                val askStep = if (ak != null && n !in NO && brain.rule(t) == null && brain.match(t) == null) brain.resolveAsk(ak, t) else null
                 when {
+                    ak != null && n in NO -> say("Хорошо.")
+                    askStep != null -> { actions.stopped = false; actions.runAll(listOf(askStep), { emit("step", "text" to it) }) }
                     sg != null && (n in YES || n in YES_STEP) -> { actions.stopped = false; actions.runAll(listOf(sg), { emit("step", "text" to it) }) }
                     sg != null && n in NO -> say("Хорошо.")
                     p != null && n in YES -> { store.put(p); pending = null; say("Сохранил команду «${p.name}».") ; emit("commands") }
@@ -280,7 +299,7 @@ object Jarvis {
                             if (plan.steps.size > 1) notifyRunning(t)
                             actions.runAll(plan.steps, { emit("step", "text" to it) })
                             say(plan.say)
-                            if (plan.steps.isEmpty() && plan.say.isBlank()) say("Не понял. Скажи иначе, или начни со слова «сам», и я попробую сделать это на экране.")
+                            if (plan.steps.isEmpty() && plan.say.isBlank()) say(brain.fallback(t))
                         }
                     }
                 }

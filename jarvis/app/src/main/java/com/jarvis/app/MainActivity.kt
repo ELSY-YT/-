@@ -273,6 +273,9 @@ class MainActivity : Activity() {
         @JavascriptInterface fun actions(): String = org.json.JSONArray(Brain.ACTIONS.map {
             JSONObject().put("name", it.name).put("arg", it.arg).put("about", it.about) }).toString()
         @JavascriptInterface fun notes(): String = Jarvis.actions.notesJson().toString()
+        @JavascriptInterface fun history(): String = Jarvis.history.toJson().toString()
+        @JavascriptInterface fun memory(): String = Jarvis.memory.toJson().toString()
+        @JavascriptInterface fun forgetFact(text: String) { Jarvis.memory.removeExact(text) }
         /** Instant commands by group plus the user's own, for «что ты умеешь». */
         @JavascriptInterface fun help(): String {
             val arr = org.json.JSONArray(Brain.HELP.map { (g, l) -> JSONObject().put("group", g).put("items", org.json.JSONArray(l)) })

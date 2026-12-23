@@ -135,6 +135,16 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
         <h3>Заметки</h3>
         <div id="notes" class="dim"></div>
       </div>
+      <div class="card">
+        <h3>Моя память</h3>
+        <div class="dim">«Запомни, что ключи в ящике» — потом «где ключи?». «Забудь про ключи» — стереть.</div>
+        <div id="mem" class="dim" style="margin-top:6px"></div>
+      </div>
+      <div class="card">
+        <h3>Недавние команды</h3>
+        <div class="dim">Нажми, чтобы повторить.</div>
+        <div id="hist" style="margin-top:6px"></div>
+      </div>
     </section>
 
     <!-- ===== settings ===== -->
@@ -177,8 +187,9 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 
       <div class="card">
         <h3>Поведение</h3>
-        <div class="row"><span class="chip" id="speakChip">🔊 Отвечать голосом</span><span class="chip" id="notifChip">📩 Читать уведомления вслух</span><span class="chip" id="wakeChip">👂 Ждать слово «Джарвис»</span><span class="chip" id="followChip">💬 Слушать продолжение разговора</span></div>
+        <div class="row"><span class="chip" id="speakChip">🔊 Отвечать голосом</span><span class="chip" id="notifChip">📩 Читать уведомления вслух</span><span class="chip" id="wakeChip">👂 Ждать слово «Джарвис»</span><span class="chip" id="followChip">💬 Слушать продолжение разговора</span><span class="chip" id="routineChip">🌅 Утро и ночь</span><span class="chip" id="dimChip">🌙 Ночью убавлять яркость</span></div>
         <div class="dim" style="margin-top:6px">Скажите «Джарвис, включи фонарик» или просто «Джарвис» и затем команду. Работает и при свёрнутом приложении, пока в шторке висит значок. Лучше скачать русский офлайн-пакет распознавания.</div>
+        <div class="dim" style="margin-top:6px">«Утро и ночь»: на «доброе утро» Джарвис скажет время, заряд, напоминания на сегодня, будильник и число уведомлений; на «спокойной ночи» включит «не беспокоить», выключит фонарик и скажет, на сколько стоит будильник. Если выключить, работают обычные команды «доброе утро» и «режим сна».</div>
         <div class="dim" style="margin-top:6px">«Продолжение разговора»: после ответа на вопрос Джарвис несколько секунд слушает следующий вопрос без слова «Джарвис» и помнит 3 последние реплики.</div>
         <label>Максимум шагов в режиме «сам»</label>
         <input class="in" id="handsSteps" type="number" min="3" max="25">
@@ -319,6 +330,12 @@ function renderCmds() {
   $('#acts').innerHTML = ACTS.map(a => '<div><b>' + esc(a.name) + '</b> — ' + esc(a.about) + (a.arg ? ' <i>(' + esc(a.arg) + ')</i>' : '') + '</div>').join('');
   const notes = JSON.parse(J.notes());
   $('#notes').innerHTML = notes.length ? notes.slice(-20).reverse().map(n => '<div>• ' + esc(n.text) + '</div>').join('') : 'Скажи «запиши купить хлеб».';
+  let mem = []; try { mem = JSON.parse(J.memory()); } catch (e) {}
+  $('#mem').innerHTML = mem.length ? mem.slice().reverse().map(f => '<div class="perm"><div>' + esc(f.text) + '</div><button class="btn r s" data-f="' + esc(f.text) + '">✕</button></div>').join('') : 'Пока пусто.';
+  $('#mem').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { J.forgetFact(b.dataset.f); renderCmds(); });
+  let hist = []; try { hist = JSON.parse(J.history()); } catch (e) {}
+  $('#hist').innerHTML = hist.length ? hist.slice().reverse().map(h => '<span class="chip hc" data-say="' + esc(h.text) + '" style="margin:0 6px 6px 0">' + esc(h.text) + '</span>').join('') : '<span class="dim">Пока пусто.</span>';
+  bindHelp($('#hist'));
 }
 
 function openEditor(c) {
@@ -403,6 +420,8 @@ function renderSettings() {
   $('#localBox').style.display = local ? '' : 'none'; $('#ollamaBox').style.display = local ? 'none' : '';
   ['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps', 'idleMin'].forEach(k => $('#' + k).value = p[k]);
   $('#followChip').classList.toggle('on', p.followUp !== false);
+  $('#routineChip').classList.toggle('on', p.routines !== false);
+  $('#dimChip').classList.toggle('on', !!p.nightDim);
   $('#speakChip').classList.toggle('on', p.speak);
   $('#wakeChip').classList.toggle('on', !!p.wake);
   $('#notifChip').classList.toggle('on', !!p.readNotifs);
@@ -415,6 +434,8 @@ $('#wakeChip').onclick = () => { J.setPref('wake', String(!$('#wakeChip').classL
 $('#notifChip').onclick = () => { J.setPref('readNotifs', String(!$('#notifChip').classList.contains('on'))); renderSettings(); };
 $('#speakChip').onclick = () => { J.setPref('speak', String(!$('#speakChip').classList.contains('on'))); renderSettings(); };
 ['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps', 'idleMin'].forEach(k => $('#' + k).onchange = e => J.setPref(k, e.target.value));
+$('#routineChip').onclick = () => { J.setPref('routines', String(!$('#routineChip').classList.contains('on'))); renderSettings(); };
+$('#dimChip').onclick = () => { J.setPref('nightDim', String(!$('#dimChip').classList.contains('on'))); renderSettings(); };
 $('#followChip').onclick = () => { J.setPref('followUp', String(!$('#followChip').classList.contains('on'))); renderSettings(); };
 
 // ---------- voice ----------
@@ -438,7 +459,7 @@ $('#ttsEngine').onchange = e => { J.setPref('ttsEngine', e.target.value); setTim
 // first launch: no model yet
 (function () {
   const m = JSON.parse(J.models()), p = JSON.parse(J.prefs());
-  add('j', 'Джарвис на связи, к вашим услугам. Нажми на круг и скажи, что сделать: «включи фонарик», «будильник на 7:30», «открой ютуб и сделай громкость 50». Начни со слова «сам», и я попробую сделать задачу прямо на экране.');
+  add('j', 'Джарвис на связи, к вашим услугам. Нажми на круг и скажи, что сделать: «включи фонарик», «будильник на 7:30», «напиши Маше в телеграм привет», «маршрут до вокзала», «запомни, что ключи в ящике». Начни со слова «сам», и я попробую сделать задачу прямо на экране.');
   if (p.backend === 'local' && !m.current) add('e', 'Сначала скачай модель: Настройки → Мозг → «Умнее: 1.5b».');
 })();
 </script>

@@ -34,6 +34,12 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var onHelp: (() -> Unit)? = null
     /** Set by Jarvis: a close-but-not-sure match. Jarvis asks the question and runs the step on «да». */
     var onSuggest: ((Step, String) -> Unit)? = null
+    /** Set by Jarvis: a half-said command. Jarvis asks the question and the next phrase completes the prefix. */
+    var onAsk: ((String, String) -> Unit)? = null
+    /** Set by Jarvis: «запомни, что…» facts. */
+    var mem: MemStore? = null
+    /** Set by Jarvis: Settings → «Ночью убавлять яркость». */
+    var nightDim: () -> Boolean = { false }
     @Volatile private var lastAccessHint = 0L
     @Volatile private var exactHinted = false
 
@@ -106,6 +112,17 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "reminders" -> (if (s.v == "cancel") Reminders.cancelAll(ctx) else Reminders.list(ctx)).also(say)
         "stopwatch" -> stopwatch(s.v).also(say)
         "days_to" -> Brain.daysSay(java.time.LocalDate.now(), s.v).also(say)
+        "ask" -> { val pre = s.v.substringBefore('|'); val q = s.v.substringAfter('|', "Уточните, пожалуйста.")
+            onAsk?.invoke(pre, q) ?: say(q); "спросил: $q" }
+        "msg" -> msg(s.v)
+        "msg_send" -> msgSend(s.v)
+        "music" -> music(s.v)
+        "route" -> route(s.v)
+        "map" -> showMap(s.v)
+        "phone" -> phoneState(s.v).also(say)
+        "mem_put" -> (mem?.put(s.v)?.takeIf { it.isNotEmpty() }?.let { "Запомнил: $it." } ?: "Не понял, что запомнить.").also(say)
+        "mem_forget" -> (mem?.forget(s.v) ?: 0).let { n -> if (n == 0) "Про это я ничего не помню." else if (s.v.startsWith("вс")) "Забыл всё, что помнил." else "Забыл." }.also(say)
+        "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
     }
 
@@ -410,6 +427,188 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val num = phoneOf(who)
         start(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + (num ?: ""))).putExtra("sms_body", text))
         return if (num != null) "черновик готов, нажми отправить" else "открыл SMS, получателя «$who» выбери сам"
+    }
+
+    // ---------- 4.9: messages by voice (always a draft: the user presses «Отправить» in the app) ----------
+
+    private val TG = listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "org.telegram.plus", "tw.nekomimi.nekogram")
+    private val WA = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+    /** «напиши Маше в телеграм привет»: finds the contact, reads the draft back and waits for «да». Never sends by itself. */
+    private fun msg(v: String): String {
+        val p = v.split('|', limit = 3)
+        if (p.size < 3) return "не понял сообщение"
+        val (app, who, text) = p
+        var name = who; var num = phoneOf(who)
+        if (num == null) {
+            val book = contacts()
+            val w = who.lowercase().replace('ё', 'е')
+            listOf(w, Brain.deacc(w)).distinct().mapNotNull { Fuzzy.best(it, book.map { c -> c.first }, 0.6) }.maxByOrNull { it.second }?.let { hit ->
+                name = hit.first; num = book.firstOrNull { it.first == hit.first }?.second
+            }
+        }
+        val appN = when (app) { "tg" -> "Telegram"; "wa" -> "WhatsApp"; else -> "SMS" }
+        val to = if (name.equals(who, true)) who else name
+        val q = "Написать $to в $appN: «$text»? Скажите «да», и я открою черновик."
+        onSuggest?.invoke(Step("msg_send", listOf(app, num ?: "", text, to).joinToString("|")), q) ?: say(q)
+        return "спросил: $appN $to"
+    }
+
+    private fun msgSend(v: String): String {
+        val p = v.split('|', limit = 4)
+        if (p.size < 4) return "не понял сообщение"
+        val (app, num, text, who) = p
+        val digits = num.filter { it.isDigit() }.let { if (it.length == 11 && it.startsWith("8")) "7" + it.drop(1) else it }
+        fun share(pkgs: List<String>) = pkgs.any { start(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).setPackage(it)) }
+        return when (app) {
+            "wa" -> {
+                val ok = (digits.length >= 10 && WA.any { start(Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$digits&text=" + Uri.encode(text))).setPackage(it)) }) || share(WA)
+                if (!ok) warn("WhatsApp не установлен.") else { say(if (digits.length >= 10) "Черновик готов. Нажмите «Отправить»." else "Выберите $who в WhatsApp и нажмите «Отправить»."); "открыл WhatsApp" }
+            }
+            "tg" -> if (share(TG)) { say("Выберите $who в Telegram и нажмите «Отправить»."); "открыл Telegram" } else warn("Telegram не установлен.")
+            else -> {
+                start(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + num)).putExtra("sms_body", text))
+                say(if (num.isNotEmpty()) "Черновик SMS готов. Нажмите «Отправить»." else "Выберите получателя и нажмите «Отправить»."); "открыл SMS"
+            }
+        }
+    }
+
+    // ---------- 4.9: music and maps ----------
+
+    private val MUSIC_APPS = listOf("ru.yandex.music" to "Яндекс Музыке", "com.spotify.music" to "Spotify", "com.google.android.apps.youtube.music" to "YouTube Music")
+
+    /** «включи музыку Queen»: the music app's own search-and-play, then any player that takes the request, then YouTube search. */
+    private fun music(v: String): String {
+        val q = v.substringBefore('|').trim()
+        val want = v.substringAfter('|', "")
+        fun play(pkg: String?): Boolean {
+            val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .putExtra(SearchManager.QUERY, q).putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            if (pkg != null) i.setPackage(pkg)
+            return start(i)
+        }
+        fun yt(): Boolean = start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))))
+        if (q.isEmpty()) {
+            val pkg = when (want) { "spotify" -> "com.spotify.music"; "ytmusic" -> "com.google.android.apps.youtube.music"; else -> "com.google.android.youtube" }
+            val i = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            return if (i != null && start(i)) "открыл плеер" else warn("Это приложение не установлено.")
+        }
+        val order = when (want) {
+            "spotify" -> listOf("com.spotify.music" to "Spotify")
+            "ytmusic" -> listOf("com.google.android.apps.youtube.music" to "YouTube Music")
+            "youtube" -> emptyList()
+            else -> MUSIC_APPS
+        }
+        for ((pkg, label) in order) if (play(pkg)) { say("Включаю «$q» в $label."); return "музыка: $q ($label)" }
+        if (want.isEmpty() && play(null)) { say("Ищу «$q»."); return "музыка: $q" }
+        if (yt()) { say("Открываю «$q» на YouTube."); return "YouTube: $q" }
+        return warn("Не нашёл, чем включить музыку.")
+    }
+
+    /** «маршрут до вокзала»: Яндекс Навигатор / Карты if installed, else Google Maps directions, else any map app. */
+    private fun route(dest: String): String {
+        val e = Uri.encode(dest)
+        if (start(Intent(Intent.ACTION_VIEW, Uri.parse("yandexnavi://map_search?text=$e")).setPackage("ru.yandex.yandexnavi"))) { say("Ищу «$dest» в Навигаторе. Выберите место, и маршрут построится."); return "Навигатор: $dest" }
+        if (start(Intent(Intent.ACTION_VIEW, Uri.parse("yandexmaps://maps.yandex.ru/?text=$e")).setPackage("ru.yandex.yandexmaps"))) { say("Нашёл «$dest» в Яндекс Картах. Нажмите «Маршрут»."); return "Яндекс Карты: $dest" }
+        if (start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$e")).setPackage("com.google.android.apps.maps"))) { say("Строю маршрут до «$dest»."); return "Google Maps: $dest" }
+        if (start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$e")))) { say("Открыл «$dest» на карте."); return "карта: $dest" }
+        return if (start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$e")))) "маршрут в браузере" else warn("Не нашёл приложение карт.")
+    }
+
+    private fun showMap(q: String): String {
+        val e = Uri.encode(q)
+        return if (start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$e"))) || start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$e"))))
+            "карта: $q" else warn("Не нашёл приложение карт.")
+    }
+
+    // ---------- 4.9: phone state, no model ----------
+
+    private fun gb(b: Long): String = String.format(Locale.US, "%.1f", b / 1_073_741_824.0).replace('.', ',')
+
+    private fun phoneState(k: String): String = when (k) {
+        "storage" -> {
+            val st = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            "Свободно ${gb(st.availableBytes)} ГБ из ${gb(st.totalBytes)} ГБ."
+        }
+        "ram" -> {
+            val mi = android.app.ActivityManager.MemoryInfo()
+            (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+            val used = mi.totalMem - mi.availMem
+            "Оперативной памяти занято ${gb(used)} ГБ из ${gb(mi.totalMem)}, свободно ${gb(mi.availMem)} ГБ" + (if (mi.lowMemory) ", памяти мало." else ".")
+        }
+        "android" -> "Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}."
+        "wifi" -> wifiState()
+        "charging" -> {
+            val i = ctx.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val plug = i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            val pct = (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val st = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            when {
+                st == BatteryManager.BATTERY_STATUS_FULL && plug != 0 -> "Заряжен полностью, $pct%."
+                plug != 0 -> "Да, заряжается" + when (plug) { BatteryManager.BATTERY_PLUGGED_USB -> " от USB"; BatteryManager.BATTERY_PLUGGED_WIRELESS -> " без провода"; else -> "" } + ", $pct%."
+                else -> "Нет, не заряжается. Заряд $pct%."
+            }
+        }
+        else -> "Не понял, что проверить."
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wifiState(): String {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "Интернета сейчас нет."
+        val net = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
+            val mob = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
+            return (if (mob) "Wi-Fi не подключён, работает мобильный интернет" else "Wi-Fi не подключён") + (if (net) "." else ", но интернет не отвечает.")
+        }
+        val wi = runCatching { (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).connectionInfo }.getOrNull()
+        val ssid = wi?.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != "<unknown ssid>" && it != "0x" }
+        val lvl = wi?.rssi?.let { android.net.wifi.WifiManager.calculateSignalLevel(it, 5) }
+        val sig = when (lvl) { null -> ""; 4 -> ", сигнал отличный"; 3 -> ", сигнал хороший"; 2 -> ", сигнал средний"; else -> ", сигнал слабый" }
+        return (if (ssid != null) "Подключён к Wi-Fi «$ssid»" else "Wi-Fi подключён (название сети Android показывает только с доступом к геолокации)") + sig + (if (net) "." else ", но интернет не отвечает.")
+    }
+
+    // ---------- 4.9: morning and night ----------
+
+    private fun nextAlarm(): Long? = runCatching { (ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager).nextAlarmClock?.triggerTime }.getOrNull()
+
+    private fun hm(t: Long) = SimpleDateFormat("HH:mm", Locale("ru")).format(Date(t))
+
+    private fun routine(k: String): String {
+        val now = System.currentTimeMillis()
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val p = ArrayList<String>()
+        val day = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59); set(java.util.Calendar.SECOND, 59) }.timeInMillis
+        if (k == "morning") {
+            if (canDnd()) runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
+            p.add("Доброе утро. " + SimpleDateFormat("'Сейчас' HH:mm, EEEE, d MMMM.", Locale("ru")).format(Date(now)))
+            p.add(battery())
+            val today = Reminders.all(ctx).filter { it.at in now..day }.sortedBy { it.at }
+            p.add(if (today.isEmpty()) "На сегодня напоминаний нет." else "Сегодня напоминаний: ${today.size}. " + today.take(3).joinToString("; ") { "в ${hm(it.at)} ${it.text}" } + ".")
+            nextAlarm()?.takeIf { it - now < 24 * 3600_000L }?.let { p.add("Следующий будильник в ${hm(it)}.") }
+            NotifService.unread()?.let { n -> p.add(if (n == 0) "Новых уведомлений нет." else "Уведомлений в шторке: $n. Скажите «прочитай уведомления».") }
+        } else {
+            p.add(if (canDnd()) { runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY) }; "Включил «не беспокоить»." }
+                else "«Не беспокоить» не включил: нет доступа, он есть в настройках Джарвиса.")
+            runCatching { torchQuiet() }
+            val a = nextAlarm()
+            p.add(if (a != null && a - now < 24 * 3600_000L) "Будильник на ${hm(a)}." else "Будильник не стоит. Скажите «будильник на 7», если нужен.")
+            val tomorrow = Reminders.all(ctx).count { it.at in day + 1..day + 86_400_000L }
+            if (tomorrow > 0) p.add("Завтра напоминаний: $tomorrow.")
+            if (nightDim() && Settings.System.canWrite(ctx)) runCatching {
+                Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 8)
+                p.add("Яркость на минимум.")
+            }
+            p.add("Спокойной ночи.")
+        }
+        return p.joinToString(" ")
+    }
+
+    /** Night routine: the flashlight off, without a spoken warning when there is no flash. */
+    private fun torchQuiet() {
+        val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }?.let { cm.setTorchMode(it, false) }
     }
 
     // ---------- notes ----------

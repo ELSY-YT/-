@@ -64,6 +64,12 @@ class NotifService : NotificationListenerService() {
             return l.joinToString(". ") { it.spoken() }
         }
 
+        /** Notifications the user can still swipe away (not ongoing ones, not Jarvis's own); null without access. */
+        fun unread(): Int? {
+            val s = instance ?: return null
+            return runCatching { s.activeNotifications.count { it.isClearable && !it.isOngoing && it.packageName != s.packageName } }.getOrNull()
+        }
+
         fun clear(): String {
             val s = instance ?: return "Нет доступа к уведомлениям."
             runCatching { s.cancelAllNotifications() }
