@@ -222,6 +222,14 @@ class BrainRuleTest {
         assertNull(brain.bill("таймер на 5 минут")); assertNotNull(brain.rule("ндс с 1200"))
     }
 
+    @Test fun since_calc() {
+        val d = java.time.LocalDate.of(2026, 12, 23)
+        assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))
+        assertEquals("Прошло 356 дней.", brain.since("сколько дней прошло с 1 января", d))
+        assertEquals("Эта дата ещё не наступила.", brain.since("сколько дней прошло с 1 января 2030", d))
+        assertNull(brain.since("таймер на 5 минут", d)); assertNotNull(brain.rule("сколько дней прошло с 1 января"))
+    }
+
     @Test fun never_throws() {
         val junk = listOf("", " ", "?", "таймер на", "таймер на 99999999999 минут", "будильник на 99", "громкость 999999", "случайное число от 999999999 до 1",
             "сколько будет", "сколько будет * * *", "сколько будет 1/0", "скажи", "скажи скажи скажи время", "открой", "...", "джарвис",

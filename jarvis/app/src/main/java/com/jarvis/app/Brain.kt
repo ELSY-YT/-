@@ -248,7 +248,7 @@ class Brain(private val store: CommandStore) {
             "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "скриншот", "заблокируй", "нажми Отправить", "введи привет"),
             "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
             "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
-                "случайное число от 1 до 10", "выбери между чаем и кофе", "ндс с 1200", "чаевые 10 процентов с 2500", "раздели 3000 на 4"),
+                "случайное число от 1 до 10", "выбери между чаем и кофе", "ндс с 1200", "чаевые 10 процентов с 2500", "раздели 3000 на 4", "сколько мне лет, если я родился 5 мая 1990", "сколько дней прошло с 1 января"),
             "Напоминания" to listOf("напомни через 10 минут выключить плиту", "напомни в 18:30 позвонить маме", "напомни завтра в 9 купить хлеб",
                 "покажи напоминания", "отмени напоминания"),
             "Секундомер, единицы, даты" to listOf("запусти секундомер", "сколько прошло", "стоп секундомер", "переведи 10 км в мили",
@@ -866,6 +866,26 @@ ${actionList()}${commandList()}"""
         return null
     }
 
+    /** "сколько мне лет, если я родился 5 мая 1990", "сколько дней прошло с 1 января 2020". Calendar arithmetic, no model. */
+    fun since(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
+        val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
+        val mo = MONTHS_G.joinToString("|")
+        Regex("^сколько (?:мне )?лет,? (?:если )?(?:я )?(?:родил(?:ся|ась) )?(?:в )?(\\d{1,2}) (" + mo + ") (\\d{4})(?: года)?$").find(t)?.let { m ->
+            val d = runCatching { java.time.LocalDate.of(m.groupValues[3].toInt(), MONTHS_G.indexOf(m.groupValues[2]) + 1, m.groupValues[1].toInt()) }.getOrNull() ?: return "Такой даты нет."
+            if (d.isAfter(today)) return "Эта дата ещё не наступила."
+            val y = java.time.Period.between(d, today).years
+            return "Вам $y " + plural(y.toLong(), "год", "года", "лет") + "."
+        }
+        Regex("^сколько (?:дней )?(?:прошло )?(?:дней )?(?:уже )?с (\\d{1,2}) (" + mo + ")(?: (\\d{4})(?: года)?)?$").find(t)?.let { m ->
+            val y = m.groupValues[3].toIntOrNull() ?: today.year
+            val d = runCatching { java.time.LocalDate.of(y, MONTHS_G.indexOf(m.groupValues[2]) + 1, m.groupValues[1].toInt()) }.getOrNull() ?: return "Такой даты нет."
+            if (d.isAfter(today)) return "Эта дата ещё не наступила."
+            val n = java.time.temporal.ChronoUnit.DAYS.between(d, today)
+            return "Прошло $n " + plural(n, "день", "дня", "дней") + "."
+        }
+        return null
+    }
+
     /** "какой день недели 31 декабря 2027", "сколько дней до пятницы". Pure calendar arithmetic, no model. */
     fun dateQ(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
         val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
@@ -953,6 +973,7 @@ ${actionList()}${commandList()}"""
         calInfo(clause)?.let { return Step("say", it) }
         dateQ(clause)?.let { return Step("say", it) }
         bill(clause)?.let { return Step("say", it) }
+        since(clause)?.let { return Step("say", it) }
         choose(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
