@@ -12,6 +12,9 @@ interface Llm {
     fun gen(prompt: String, grammar: String, maxTokens: Int = 200): String
     /** Free conversation: no JSON, a little randomness so it sounds alive. */
     fun chat(prompt: String, maxTokens: Int = 160): String
+    /** Free conversation, streamed: onText gets the text so far and returns false to stop. Default: one call at the end. */
+    fun chatStream(prompt: String, maxTokens: Int = 160, onText: (String) -> Boolean): String =
+        chat(prompt, maxTokens).also { onText(it) }
 }
 
 class LocalLlm(private val p: Prefs) : Llm {
@@ -29,6 +32,15 @@ class LocalLlm(private val p: Prefs) : Llm {
             throw IllegalStateException("Модель не скачана. Настройки → Модель → Скачать.")
         LlamaBridge.ensure(p.localModel, p.nCtx, p.threads)?.let { throw IllegalStateException(it) }
         val r = LlamaBridge.generate(prompt, maxTokens, 0.6f, "")
+        if (!r.ok) throw IllegalStateException(r.text)
+        return r.text
+    }
+
+    override fun chatStream(prompt: String, maxTokens: Int, onText: (String) -> Boolean): String {
+        if (p.localModel.isEmpty() || !java.io.File(p.localModel).exists())
+            throw IllegalStateException("Модель не скачана. Настройки → Модель → Скачать.")
+        LlamaBridge.ensure(p.localModel, p.nCtx, p.threads)?.let { throw IllegalStateException(it) }
+        val r = LlamaBridge.generateStream(prompt, maxTokens, 0.6f, onText)
         if (!r.ok) throw IllegalStateException(r.text)
         return r.text
     }

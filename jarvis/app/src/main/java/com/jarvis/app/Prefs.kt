@@ -20,6 +20,8 @@ class Prefs(private val file: File) {
     var sir = true                         // address the user as "сэр"
     var readNotifs = false                 // read new notifications aloud
     var wake = false                       // wait for the word «Джарвис»
+    var followUp = true                    // after an answer, listen a few seconds for a follow-up without the wake word
+    var idleMin = 10                       // free the model from RAM after N idle minutes, 0 = keep it
 
     init { load() }
 
@@ -34,6 +36,7 @@ class Prefs(private val file: File) {
             voicePitch = o.optDouble("voicePitch", voicePitch.toDouble()).toFloat(); voiceRate = o.optDouble("voiceRate", voiceRate.toDouble()).toFloat()
             voiceName = o.optString("voiceName", voiceName); ttsEngine = o.optString("ttsEngine", ttsEngine); sir = o.optBoolean("sir", sir)
             wake = o.optBoolean("wake", wake); readNotifs = o.optBoolean("readNotifs", readNotifs)
+            followUp = o.optBoolean("followUp", followUp); idleMin = o.optInt("idleMin", idleMin).coerceIn(0, 240)
         }
     }
 
@@ -41,6 +44,7 @@ class Prefs(private val file: File) {
         .put("nCtx", nCtx).put("ollamaUrl", ollamaUrl).put("ollamaModel", ollamaModel).put("speak", speak).put("handsSteps", handsSteps)
         .put("voicePitch", voicePitch.toDouble()).put("voiceRate", voiceRate.toDouble()).put("voiceName", voiceName)
         .put("ttsEngine", ttsEngine).put("sir", sir).put("wake", wake).put("readNotifs", readNotifs)
+        .put("followUp", followUp).put("idleMin", idleMin)
 
     @Synchronized fun save() { file.parentFile?.mkdirs(); file.writeText(toJson().toString(1)) }
 
@@ -62,6 +66,8 @@ class Prefs(private val file: File) {
             "sir" -> sir = value == "true"
             "wake" -> wake = value == "true"
             "readNotifs" -> readNotifs = value == "true"
+            "followUp" -> followUp = value == "true"
+            "idleMin" -> value.toIntOrNull()?.let { idleMin = it.coerceIn(0, 240) }
         }
         save()
     }

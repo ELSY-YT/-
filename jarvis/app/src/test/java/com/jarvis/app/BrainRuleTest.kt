@@ -132,7 +132,7 @@ class BrainRuleTest {
         eq("напомни выключить плиту через 10 минут", "remind in:600|выключить плиту")
         eq("напомни сходить в магазин через 2 часа", "remind in:7200|сходить в магазин")
         eq("Джарвис, напомни, пожалуйста, через 10 минут выключить плиту", "remind in:600|выключить плиту")
-        eq("напомни через час проверить почту name@mail.ru", "remind in:3600|проверить почту name mail ru")
+        eq("напомни через час проверить почту name@mail.ru", "remind in:3600|проверить почту name@mail.ru")   // 4.7: the text keeps the user's spelling
         assertTrue(r("напомни купить хлеб")!!.startsWith("say Скажите, когда"))
         eq("покажи напоминания", "reminders list"); eq("мои напоминания", "reminders list"); eq("какие у меня напоминания", "reminders list")
         eq("отмени напоминания", "reminders cancel"); eq("удали все напоминания", "reminders cancel"); eq("отмени напоминание", "reminders cancel")
@@ -228,6 +228,68 @@ class BrainRuleTest {
         assertEquals("Прошло 356 дней.", brain.since("сколько дней прошло с 1 января", d))
         assertEquals("Эта дата ещё не наступила.", brain.since("сколько дней прошло с 1 января 2030", d))
         assertNull(brain.since("таймер на 5 минут", d)); assertNotNull(brain.rule("сколько дней прошло с 1 января"))
+    }
+
+    // ---------- 4.7 ----------
+
+    @Test fun reminder_text_and_time_anywhere() {
+        eq("напомни завтра купить хлеб в 9", "remind at+1:09:00|купить хлеб")
+        eq("напомни завтра купить хлеб в 9 утра", "remind at+1:09:00|купить хлеб")
+        eq("напомни завтра в 10 купить хлеб", "remind at+1:10:00|купить хлеб")
+        eq("напомни послезавтра позвонить в банк в 18:30", "remind at+2:18:30|позвонить в банк")
+        eq("напомни завтра сходить в магазин", "remind at+1:09:00|сходить в магазин")
+        eq("напомни позвонить Маше в 9 насчёт ужина", "remind at:09:00|позвонить Маше насчёт ужина")
+        eq("напомни через 10 минут позвонить Саше", "remind in:600|позвонить Саше")
+        eq("Напомни в 7 вечера забрать Диму из школы", "remind at:19:00|забрать Диму из школы")
+        eq("напомни купить хлеб завтра в 9", "remind at+1:09:00|купить хлеб")
+        assertTrue(r("напомни купить молоко в 2 магазинах")!!.startsWith("say Скажите, когда"))   // «в 2 магазинах» is not a time
+        assertEquals("in:600|позвонить маме", brain.remindArg("напомни через 10 минут позвонить маме"))
+    }
+
+    @Test fun wake_word_echo() {
+        assertEquals("включи фонарик", brain.clean("Джарвис, Джарвис включи фонарик"))
+        assertEquals("время", brain.clean("окей jarvis время"))
+        assertEquals("который час", brain.clean("ну джарвис, который час"))
+        assertEquals("джарвисом меня зовут", brain.clean("джарвисом меня зовут"))
+        assertEquals("", brain.clean("джарвис"))
+        eq("Джарвис джарвис включи фонарик", "flashlight on")
+    }
+
+    @Test fun chat_memory_fits_ctx() {
+        repeat(5) { brain.remember("вопрос $it " + "а".repeat(500), "ответ $it " + "б".repeat(600)) }
+        assertEquals(3, brain.historySize())
+        brain.chatBudget = 1800
+        val p = brain.promptChat("последний вопрос")
+        assertTrue(p.length <= 1800)
+        assertTrue(p.contains("последний вопрос")); assertTrue(p.contains("ответ 4")); assertTrue(!p.contains("ответ 1"))
+        brain.forget()
+        assertTrue(brain.promptChat("привет").contains("Чем могу быть полезен"))   // the first-turn example is unchanged
+        assertEquals("Привет. Да", brain.calmPart("Привет! **Да**"))
+    }
+
+    @Test fun sentence_stream() {
+        val ss = SentenceStream(3)
+        assertEquals(emptyList<String>(), ss.update("Добрый день"))
+        assertEquals(listOf("Добрый день, сэр."), ss.update("Добрый день, сэр. Сег"))
+        assertEquals(listOf("Сегодня 3.5 градуса."), ss.update("Добрый день, сэр. Сегодня 3.5 градуса. Ещё"))
+        assertEquals("Ещё что-то", ss.finish("Добрый день, сэр. Сегодня 3.5 градуса. Ещё что-то"))
+        assertTrue(ss.done)
+        val two = SentenceStream(2)
+        assertEquals(listOf("Раз.", "Два?"), two.update("Раз. Два? Три. "))
+        assertTrue(two.done); assertNull(two.finish("Раз. Два? Три. Четыре"))
+        assertEquals(4, LlamaBridge.utf8Whole("при".toByteArray(Charsets.UTF_8).copyOf(5)))   // a letter cut in half waits for its 2nd byte
+        assertEquals(6, LlamaBridge.utf8Whole("при".toByteArray(Charsets.UTF_8)))
+        assertEquals(2, LlamaBridge.utf8Whole("ok".toByteArray()))
+    }
+
+    @Test fun fuzzy_names() {
+        assertEquals(3, Fuzzy.lev("kitten", "sitting"))
+        val apps = listOf("Telegram", "YouTube", "WhatsApp", "Камера")
+        Fuzzy.best("телеграмм", apps)!!.let { assertEquals("Telegram", it.first); assertTrue(it.second >= Fuzzy.SURE) }
+        Fuzzy.best("ватсапп", apps)!!.let { assertEquals("WhatsApp", it.first); assertTrue(it.second < Fuzzy.SURE) }   // close: ask first
+        assertNull(Fuzzy.best("калькулятор", apps))
+        assertNull(Fuzzy.best("я", apps))
+        assertEquals("Саша Петров", Fuzzy.best("саща", listOf("Саша Петров", "Мама"), 0.6)?.first)
     }
 
     @Test fun never_throws() {

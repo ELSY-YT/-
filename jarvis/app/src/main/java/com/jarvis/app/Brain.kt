@@ -125,7 +125,8 @@ class Brain(private val store: CommandStore) {
         private val NAMES = ACTIONS.map { it.name }.toSet() + "run"
         private const val Q = "\\\""   // a JSON quote inside a GBNF string literal
 
-        private val WAKE = Regex("^(эй |окей )?(джарвис|jarvis|джервис|жарвис)[,!. ]*", RegexOption.IGNORE_CASE)
+        // "Джарвис, Джарвис, включи…", "окей jarvis время": the wake word (and its echo) at the start of a phrase
+        private val WAKE = Regex("^\\s*(?:(?:эй|окей|ok|ну)[,!. ]+)?(?:(?:джарвис|jarvis|джервис|жарвис|джарвиз|джарвес)(?![\\p{L}\\p{N}])[,!.?\\s]*)+", RegexOption.IGNORE_CASE)
         private val CREATE = Regex("^(создай|сделай|добавь|запомни|новая)( новую)? команд[ау]|^научись", RegexOption.IGNORE_CASE)
         private val DELETE = Regex("^(удали|забудь) команд[ау]\\s+(.+)$", RegexOption.IGNORE_CASE)
 
@@ -443,17 +444,32 @@ ${actionList()}${commandList()}"""
 
     @Synchronized fun forget() = history.clear()
 
-    fun promptChat(user: String): String {
-        val sb = StringBuilder()
-        sb.append("<|im_start|>system\n").append(SYS_CHAT).append("<|im_end|>\n")
-        val shots = if (history.isEmpty()) listOf("привет" to "Добрый день, сэр. Все системы в норме. Чем могу быть полезен?") else emptyList()
-        for ((u, a) in shots + history) {
-            sb.append("<|im_start|>user\n").append(u).append("<|im_end|>\n")
-            sb.append("<|im_start|>assistant\n").append(a).append("<|im_end|>\n")
+    /** Most characters the chat prompt may take, so prompt + answer fit the context (set from n_ctx by Jarvis). */
+    @Volatile var chatBudget = 3600
+
+    @Synchronized fun promptChat(user: String): String {
+        // the last turns, oldest dropped first, until the prompt fits n_ctx with room for the answer
+        val turns = history.toMutableList()
+        while (true) {
+            val sb = StringBuilder()
+            sb.append("<|im_start|>system\n").append(SYS_CHAT).append("<|im_end|>\n")
+            val shots = if (turns.isEmpty()) listOf("привет" to "Добрый день, сэр. Все системы в норме. Чем могу быть полезен?") else emptyList()
+            for ((u, a) in shots + turns) {
+                sb.append("<|im_start|>user\n").append(u).append("<|im_end|>\n")
+                sb.append("<|im_start|>assistant\n").append(a).append("<|im_end|>\n")
+            }
+            sb.append("<|im_start|>user\n").append(user.take(chatBudget / 2)).append("<|im_end|>\n<|im_start|>assistant\n")
+            if (sb.length <= chatBudget || turns.isEmpty()) return sb.toString()
+            turns.removeAt(0)
         }
-        sb.append("<|im_start|>user\n").append(user).append("<|im_end|>\n<|im_start|>assistant\n")
-        return sb.toString()
     }
+
+    /** Sentence pieces of a streamed answer get the same cleanup as calm(), without the length cut. */
+    fun calmPart(raw: String): String = raw.substringBefore("<|im_end|>").substringBefore("<|im_start|>")
+        .replace(Regex("[*_#`>]+"), "").replace(Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}]"), "")
+        .replace(Regex("!+"), ".").replace(Regex("\\s+"), " ").trim()
+
+    fun historySize() = history.size
 
     /** Cleans the model's free text so it reads well aloud and stays calm. */
     fun calm(raw: String): String {
@@ -474,8 +490,9 @@ ${actionList()}${commandList()}"""
     }
 
     @Synchronized fun remember(user: String, answer: String) {
-        history.addLast(user to answer)
-        while (history.size > 6) history.removeFirst()
+        // short memory: the last 3 turns, each cut, so a follow-up question still fits ctx 2048
+        history.addLast(user.take(300) to answer.take(400))
+        while (history.size > 3) history.removeFirst()
     }
 
     private val CHAT_START = Regex("^(давай поговорим|поговори со мной|поболтаем|расскажи|как (ты|дела|жизнь|настроение)|что думаешь|как думаешь|ты кто|кто ты|привет|здравствуй|добр(ое|ый) (утро|день|вечер)|спасибо|почему|зачем)", RegexOption.IGNORE_CASE)
@@ -652,18 +669,82 @@ ${actionList()}${commandList()}"""
         return null
     }
 
-    /** "напомни через 10 минут выключить плиту" -> "in:600|выключить плиту"; "" = a reminder without a time. Input is numify(norm()). */
-    fun remindArg(tn: String): String? {
+    private val DAY_W = setOf("сегодня", "завтра", "послезавтра")
+    private val AFTER_TIME = setOf("насчет", "по", "про", "о", "об", "чтобы", "что", "и", "а", "утром", "вечером", "днем")
+
+    /** "в 9" inside the text is a time only when it is clearly one: at the end, with minutes or «утра/часов», or before «насчёт/чтобы…». ("купить в 2 магазинах" stays text.) */
+    private fun timeOk(w: List<String>, k: Int, end: Int): Boolean = end >= w.size || end - k > 2 || w[end] in AFTER_TIME
+
+    /** A time at w[i]: "в 9", "в 18 30", "в 7 вечера" (not "на": "на 5 минут" is a length). -> (HH:MM, index after it). */
+    private fun clockAt(w: List<String>, i: Int): Pair<String, Int>? {
+        if (i >= w.size || w[i] != "в") return null
+        val sp = remindSpec(w, i) ?: return null
+        return if (sp.first.startsWith("at:")) sp.first.removePrefix("at:") to sp.second else null
+    }
+
+    /** The time spec and the reminder text as one or two runs of words (the time may sit in the middle). */
+    private fun remindCore(tn: String): Pair<String, List<List<String>>>? {
         val m = REMIND.find(tn) ?: return null
         val w = m.groupValues[1].split(' ').filter { it.isNotEmpty() }
-        var sp: String? = null; var text: List<String> = emptyList()
-        remindSpec(w, 0)?.let { sp = it.first; text = w.drop(it.second) }
-        if (sp == null) for (k in 1 until w.size) {   // "напомни выключить плиту через 10 минут"
-            val r = remindSpec(w, k)
-            if (r != null && r.second == w.size) { sp = r.first; text = w.take(k); break }
+        var sp: String? = null; var runs: List<List<String>> = emptyList()
+        remindSpec(w, 0)?.let { (spec, end) ->
+            sp = spec; runs = listOf(w.drop(end))
+            // "напомни завтра купить хлеб в 9": a day first, the hour later in the text
+            if (spec.startsWith("at+") && end < w.size && w.subList(0, end).all { it in DAY_W }) {
+                for (k in end until w.size) {
+                    val c = clockAt(w, k) ?: continue
+                    if (!timeOk(w, k, c.second)) continue
+                    sp = spec.substringBefore(':') + ":" + c.first
+                    runs = listOf(w.subList(end, k), w.subList(c.second, w.size)); break
+                }
+            }
         }
-        val s = sp ?: return ""
-        return s + "|" + text.dropWhile { it in CONNECT }.joinToString(" ").ifBlank { "напоминание" }
+        if (sp == null) {
+            // "напомни выключить плиту через 10 минут", "напомни купить хлеб завтра в 9 утром"
+            for (k in 1 until w.size) {
+                val r = remindSpec(w, k) ?: continue
+                if (r.second == w.size) { sp = r.first; runs = listOf(w.take(k)); break }
+            }
+        }
+        if (sp == null) {
+            // the time in the middle: "напомни позвонить маме в 9 насчёт ужина", "напомни купить хлеб завтра в 9 по дороге"
+            for (k in 1 until w.size - 1) {
+                if (w[k] !in setOf("через", "в", "завтра", "послезавтра")) continue
+                val r = remindSpec(w, k) ?: continue
+                if (w[k] in DAY_W && r.second == k + 1) continue   // a bare "завтра" mid-text is too loose
+                if (w[k] == "в" && !timeOk(w, k, r.second)) continue
+                sp = r.first; runs = listOf(w.take(k), w.drop(r.second)); break
+            }
+        }
+        val s = sp ?: return Pair("", emptyList())
+        val cleaned = runs.mapIndexed { i, run -> if (i == 0) run.dropWhile { it in CONNECT || it == "сегодня" } else run }.filter { it.isNotEmpty() }
+        return s to cleaned
+    }
+
+    /** "напомни через 10 минут выключить плиту" -> "in:600|выключить плиту"; "" = a reminder without a time. Input is numify(norm()). */
+    fun remindArg(tn: String): String? {
+        val (s, runs) = remindCore(tn) ?: return null
+        if (s.isEmpty()) return ""
+        return s + "|" + runs.flatten().joinToString(" ").ifBlank { "напоминание" }
+    }
+
+    /** The same, but the text keeps the user's own words: case, «name@mail.ru», «Маше». Falls back to the plain form. */
+    fun remindArgCased(clause: String): String? {
+        val (s, runs) = remindCore(numify(norm(clause))) ?: return null
+        if (s.isEmpty()) return ""
+        val orig = clause.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val keys = ArrayList<Pair<String, Int>>()
+        for ((i, o) in orig.withIndex()) for (k in numify(norm(o)).split(' ')) if (k.isNotEmpty()) keys.add(k to i)
+        var from = 0
+        val parts = runs.map { run ->
+            var hit = -1
+            for (p in from..keys.size - run.size) if ((run.indices).all { keys[p + it].first == run[it] }) { hit = p; break }
+            if (hit < 0) return s + "|" + runs.flatten().joinToString(" ").ifBlank { "напоминание" }
+            from = hit + run.size
+            orig.subList(keys[hit].second, keys[hit + run.size - 1].second + 1).joinToString(" ")
+        }
+        val text = parts.joinToString(" ").trim(' ', ',', '.', '!', '?', ':', ';', '—', '-')
+        return s + "|" + text.ifBlank { "напоминание" }
     }
 
     // ---------- unit conversion ----------
@@ -914,7 +995,7 @@ ${actionList()}${commandList()}"""
         // reminders first: their text may hold any words ("напомни через час проверить почту")
         if (Regex("^(?:покажи |прочитай |назови |озвучь )?(?:мои |все )?напоминания$|^какие (?:у меня )?(?:есть )?напоминания$|^есть (?:ли )?напоминания$").matches(t0)) return Step("reminders", "list")
         if (Regex("^(?:отмени|удали|убери|сбрось|очисти|выключи) (?:мои |все )?(?:мои |все )?напоминани[ея]$").matches(t0)) return Step("reminders", "cancel")
-        remindArg(numify(t0))?.let { return if (it.isEmpty()) Step("say", "Скажите, когда напомнить. Например: напомни через 10 минут выключить плиту.") else Step("remind", it) }
+        remindArgCased(clause)?.let { return if (it.isEmpty()) Step("say", "Скажите, когда напомнить. Например: напомни через 10 минут выключить плиту.") else Step("remind", it) }
         if (isRecon(clause)) reconTarget(clause)?.let { target ->
             val lc = clause.lowercase()
             val mode = when {

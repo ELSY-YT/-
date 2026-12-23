@@ -32,6 +32,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var research: ((String, String) -> String)? = null
     /** Set by Jarvis: shows the list of instant commands on the screen. */
     var onHelp: (() -> Unit)? = null
+    /** Set by Jarvis: a close-but-not-sure match. Jarvis asks the question and runs the step on «да». */
+    var onSuggest: ((Step, String) -> Unit)? = null
     @Volatile private var lastAccessHint = 0L
     @Volatile private var exactHinted = false
 
@@ -120,12 +122,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "настройки" to "settings", "контакты" to "contacts", "сообщения" to "messages", "телефон" to "phone",
     )
 
-    private val TR = mapOf('а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ё' to "e", 'ж' to "zh",
-        'з' to "z", 'и' to "i", 'й' to "i", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r",
-        'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "c", 'ч' to "ch", 'ш' to "sh", 'щ' to "sch",
-        'ъ' to "", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya")
-
-    private fun latin(s: String) = s.lowercase().map { TR[it] ?: it.toString() }.joinToString("").replace(Regex("[^a-z0-9]"), "")
+    private fun latin(s: String) = Fuzzy.latin(s)
 
     private fun openApp(name: String): String {
         val pm = ctx.packageManager
@@ -136,9 +133,26 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val n0 = name.lowercase().replace('ё', 'е').trim()
         val tries = listOf(n0, Brain.deacc(n0)).distinct().map { n -> openAppPick(apps, n) }
         val best = tries.filterNotNull().maxByOrNull { it.second }?.first
-            ?: return warn("Не нашёл приложение «$name».")
+            ?: return openFuzzy(name, apps)
         val i = pm.getLaunchIntentForPackage(best.first.activityInfo.packageName) ?: return warn("Приложение «${best.second}» не запускается.")
         return if (start(i)) "открыл ${best.second}" else warn("Не удалось открыть «${best.second}».")
+    }
+
+    /** «открой телеграмм» → Telegram at once; «открой ватсапп» → «Ближе всего WhatsApp — открыть?». */
+    private fun openFuzzy(name: String, apps: List<Pair<android.content.pm.ResolveInfo, String>>): String {
+        val n0 = name.lowercase().replace('ё', 'е').trim()
+        val labels = apps.map { it.second }
+        val hit = listOf(n0, Brain.deacc(n0), ALIASES[n0] ?: n0).distinct()
+            .mapNotNull { Fuzzy.best(it, labels) }.maxByOrNull { it.second }
+            ?: return warn("Не нашёл приложение «$name».")
+        val app = apps.first { it.second == hit.first }
+        if (hit.second >= Fuzzy.SURE) {
+            val i = ctx.packageManager.getLaunchIntentForPackage(app.first.activityInfo.packageName) ?: return warn("Приложение «${app.second}» не запускается.")
+            return if (start(i)) "открыл ${app.second} (похоже на «$name»)" else warn("Не удалось открыть «${app.second}».")
+        }
+        val q = "Не нашёл «$name». Ближе всего «${app.second}» — открыть?"
+        onSuggest?.invoke(Step("open_app", app.second), q) ?: say(q)
+        return "спросил: ${app.second}?"
     }
 
     private fun openAppPick(apps: List<Pair<android.content.pm.ResolveInfo, String>>, n: String): Pair<Pair<android.content.pm.ResolveInfo, String>, Int>? {
@@ -335,6 +349,19 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
 
     // ---------- people ----------
 
+    /** All contacts with a number: (name, number). Empty without the permission. */
+    private fun contacts(): List<Pair<String, String>> {
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        runCatching {
+            ctx.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use {
+                while (it.moveToNext() && out.size < 5000) { val n = it.getString(0) ?: continue; val num = it.getString(1) ?: continue; out.add(n to num) }
+            }
+        }
+        return out
+    }
+
     /** "мама", "маме", "Саше": finds a contact by the first letters of the name (Russian endings change). */
     private fun phoneOf(who: String): String? {
         val digits = who.filter { it.isDigit() || it == '+' }
@@ -358,6 +385,18 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
 
     private fun dial(who: String): String {
         val num = phoneOf(who)
+        if (num == null) {
+            // «позвони Сашу Петрову» with a typo or a recognizer slip → «Ближе всего Саша Петров — позвонить?»
+            val book = contacts()
+            val w = who.lowercase().replace('ё', 'е').trim()
+            val hit = if (book.isEmpty()) null else listOf(w, Brain.deacc(w)).distinct()
+                .mapNotNull { Fuzzy.best(it, book.map { c -> c.first }, 0.6) }.maxByOrNull { it.second }
+            if (hit != null) {
+                val q = "Не нашёл «$who» в контактах. Ближе всего «${hit.first}» — позвонить?"
+                onSuggest?.invoke(Step("dial", hit.first), q) ?: say(q)
+                return "спросил: ${hit.first}?"
+            }
+        }
         start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + (num ?: ""))))
         if (num != null) return "набор открыт, нажми вызов"
         return if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)

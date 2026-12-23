@@ -87,7 +87,8 @@ bool rc_loaded() { return g_ctx != nullptr; }
 
 void rc_stop() { g_stop = true; }
 
-std::string rc_generate(const std::string &prompt, int max_tokens, float temp, const std::string &grammar, std::string &err) {
+std::string rc_generate(const std::string &prompt, int max_tokens, float temp, const std::string &grammar, std::string &err,
+                        rc_piece_cb on_piece, void *user) {
     std::lock_guard<std::mutex> lk(g_mu);
     err.clear();
     g_stop = false;
@@ -152,6 +153,8 @@ std::string rc_generate(const std::string &prompt, int max_tokens, float temp, c
         if (m > 0) out.append(buf, m);
         if (!decode_tokens(&t, 1, (llama_pos) g_cached.size())) { if (!g_stop) err = "ошибка генерации"; break; }
         g_cached.push_back(t);
+        // streaming: the caller speaks finished sentences while the rest is generated, and may stop us early
+        if (on_piece && m > 0 && !on_piece(buf, m, user)) break;
     }
     llama_sampler_free(smpl);
     return out;

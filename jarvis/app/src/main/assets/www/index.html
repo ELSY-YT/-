@@ -177,10 +177,13 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 
       <div class="card">
         <h3>Поведение</h3>
-        <div class="row"><span class="chip" id="speakChip">🔊 Отвечать голосом</span><span class="chip" id="notifChip">📩 Читать уведомления вслух</span><span class="chip" id="wakeChip">👂 Ждать слово «Джарвис»</span></div>
+        <div class="row"><span class="chip" id="speakChip">🔊 Отвечать голосом</span><span class="chip" id="notifChip">📩 Читать уведомления вслух</span><span class="chip" id="wakeChip">👂 Ждать слово «Джарвис»</span><span class="chip" id="followChip">💬 Слушать продолжение разговора</span></div>
         <div class="dim" style="margin-top:6px">Скажите «Джарвис, включи фонарик» или просто «Джарвис» и затем команду. Работает и при свёрнутом приложении, пока в шторке висит значок. Лучше скачать русский офлайн-пакет распознавания.</div>
+        <div class="dim" style="margin-top:6px">«Продолжение разговора»: после ответа на вопрос Джарвис несколько секунд слушает следующий вопрос без слова «Джарвис» и помнит 3 последние реплики.</div>
         <label>Максимум шагов в режиме «сам»</label>
         <input class="in" id="handsSteps" type="number" min="3" max="25">
+        <label>Выгружать модель из памяти после простоя, минут (0 — не выгружать)</label>
+        <input class="in" id="idleMin" type="number" min="0" max="240">
       </div>
 
       <div class="card">
@@ -398,7 +401,8 @@ function renderSettings() {
   const local = p.backend !== 'ollama';
   $('#bLocal').classList.toggle('on', local); $('#bOllama').classList.toggle('on', !local);
   $('#localBox').style.display = local ? '' : 'none'; $('#ollamaBox').style.display = local ? 'none' : '';
-  ['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps'].forEach(k => $('#' + k).value = p[k]);
+  ['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps', 'idleMin'].forEach(k => $('#' + k).value = p[k]);
+  $('#followChip').classList.toggle('on', p.followUp !== false);
   $('#speakChip').classList.toggle('on', p.speak);
   $('#wakeChip').classList.toggle('on', !!p.wake);
   $('#notifChip').classList.toggle('on', !!p.readNotifs);
@@ -410,7 +414,8 @@ $('#bOllama').onclick = () => { J.setPref('backend', 'ollama'); renderSettings()
 $('#wakeChip').onclick = () => { J.setPref('wake', String(!$('#wakeChip').classList.contains('on'))); setTimeout(renderSettings, 300); };
 $('#notifChip').onclick = () => { J.setPref('readNotifs', String(!$('#notifChip').classList.contains('on'))); renderSettings(); };
 $('#speakChip').onclick = () => { J.setPref('speak', String(!$('#speakChip').classList.contains('on'))); renderSettings(); };
-['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps'].forEach(k => $('#' + k).onchange = e => J.setPref(k, e.target.value));
+['threads', 'nCtx', 'ollamaUrl', 'ollamaModel', 'handsSteps', 'idleMin'].forEach(k => $('#' + k).onchange = e => J.setPref(k, e.target.value));
+$('#followChip').onclick = () => { J.setPref('followUp', String(!$('#followChip').classList.contains('on'))); renderSettings(); };
 
 // ---------- voice ----------
 function renderVoice(p) {

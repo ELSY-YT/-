@@ -50,6 +50,7 @@ class WakeService : Service() {
     private val h = Handler(Looper.getMainLooper())
     private var rec: SpeechRecognizer? = null
     private var armedUntil = 0L
+    private var lastPartial = ""
     private var muted = false
     private lateinit var am: AudioManager
     private val loop = Runnable { cycle() }
@@ -93,6 +94,8 @@ class WakeService : Service() {
     private fun cycle() {
         if (!running) return
         if (held || Jarvis.busy || Jarvis.speaking()) { next(700); return }
+        // an answer was just said: the next phrase within ~8 s needs no «Джарвис»
+        if (Jarvis.takeFollow()) armedUntil = SystemClock.elapsedRealtime() + 8000
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
             !SpeechRecognizer.isRecognitionAvailable(this)) { stopSelf(); return }
         if (rec == null) rec = runCatching { SpeechRecognizer.createSpeechRecognizer(this).apply { setRecognitionListener(listener) } }.getOrNull()
@@ -102,6 +105,8 @@ class WakeService : Service() {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        lastPartial = ""
         muteBeep()
         runCatching { r.startListening(i) }.onFailure { unmute(); next(3000) }
     }
@@ -135,14 +140,21 @@ class WakeService : Service() {
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onPartialResults(partialResults: Bundle?) {
+            partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { lastPartial = it }
+        }
         override fun onEvent(eventType: Int, params: Bundle?) {}
         override fun onError(error: Int) {
             unmute()
             if (!running) return
             when (error) {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopSelf()
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> next(200)
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                    // the recognizer heard words but gave no final text: use what it showed on the way
+                    val p = lastPartial; lastPartial = ""
+                    if (p.isNotBlank()) heard(listOf(p))
+                    next(if (p.isNotBlank()) 400 else 200)
+                }
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> next(8000)
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
                     runCatching { rec?.destroy() }; rec = null; next(1500)

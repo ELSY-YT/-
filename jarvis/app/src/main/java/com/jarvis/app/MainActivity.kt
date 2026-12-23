@@ -39,6 +39,18 @@ class MainActivity : Activity() {
     private var tabWhenReady: String? = null
     private var listenAt = 0L
     private var listening = false          // one recognition at a time: a second tap stops it instead of crashing into ERROR_RECOGNIZER_BUSY
+    private var mode = 0                   // 0 = the user asked, 1 = the one retry after «не расслышал», 2 = a follow-up after an answer
+    private var lastPartial = ""
+    private var resumed = false
+    private var voiceAt = 0L               // when the last command came from this mic: then the follow-up listens here
+    private val followPoll = object : Runnable {
+        override fun run() {
+            if (!resumed || listening || android.os.SystemClock.elapsedRealtime() - voiceAt > 120_000) return
+            if (Jarvis.takeFollow()) { listen(2); return }
+            if (!Jarvis.busy && !Jarvis.followWaiting()) return   // a command, not a question: nothing to follow
+            web.postDelayed(this, 400)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +109,8 @@ class MainActivity : Activity() {
 
     // ---------- voice ----------
 
-    private fun listen() {
+    private fun listen(m: Int = 0) {
+        if (m == 0) web.removeCallbacks(followPoll)
         if (listening) {
             if (android.os.SystemClock.elapsedRealtime() - listenAt < 15000) { runCatching { recognizer?.stopListening() }; return }
             // the recognizer never answered: start over with a fresh one
@@ -118,8 +131,13 @@ class MainActivity : Activity() {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)   // offline if the Russian voice pack is installed
+            // end of speech a little sooner after a pause (recognizers that ignore these keep their own timing)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
         listening = true; listenAt = android.os.SystemClock.elapsedRealtime()
+        mode = m; lastPartial = ""
         event("listening", "on" to true)
+        if (m == 2) event("hint", "text" to "Слушаю продолжение…")
         // the wake-word listener holds the mic: let it step aside first, then start
         val wasWaking = WakeService.running
         WakeService.hold(true)
@@ -145,6 +163,17 @@ class MainActivity : Activity() {
             if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
                 runCatching { recognizer?.destroy() }; recognizer = null   // a fresh one next time
             }
+            val miss = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            // the recognizer showed words on the way but gave no final text: take them
+            if (miss && lastPartial.isNotBlank()) { val p = lastPartial; lastPartial = ""; voiceAt = android.os.SystemClock.elapsedRealtime(); Jarvis.handle(p); startFollowPoll(); return }
+            if (miss && mode == 2) { event("hint", "text" to "Нажми и говори"); return }   // no follow-up came: just stop quietly
+            if (miss && mode == 0) {
+                // one more try, with a short spoken hint; the mic opens after the voice is done, so it does not hear itself
+                event("hint", "text" to "Не расслышал. Повторите…")
+                Jarvis.say("Не расслышал, повторите.")
+                retryAfterVoice(0)
+                return
+            }
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не расслышал."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Нет сети для распознавания. Скачай русский офлайн-пакет: Настройки Google → Голосовой ввод."
@@ -159,11 +188,14 @@ class MainActivity : Activity() {
             listening = false
             WakeService.hold(false)
             event("listening", "on" to false)
-            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() } ?: lastPartial
+            if (text.isBlank()) return
+            voiceAt = android.os.SystemClock.elapsedRealtime()
             Jarvis.handle(text)
+            startFollowPoll()
         }
         override fun onPartialResults(partial: Bundle?) {
-            partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { event("partial", "text" to it) }
+            partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { lastPartial = it; event("partial", "text" to it) }
         }
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
@@ -185,7 +217,23 @@ class MainActivity : Activity() {
         if (requestCode == PICK_MODEL && resultCode == RESULT_OK && uri != null) Jarvis.models.import(contentResolver, uri)
     }
 
-    override fun onResume() { super.onResume(); event("perms") }
+    override fun onResume() { super.onResume(); resumed = true; event("perms") }
+
+    override fun onPause() { resumed = false; web.removeCallbacks(followPoll); super.onPause() }
+
+    /** After a spoken answer to a voice question: listen once more without a tap (Settings → Поведение). */
+    private fun startFollowPoll() {
+        web.removeCallbacks(followPoll)
+        if (Jarvis.prefs.followUp) web.postDelayed(followPoll, 600)
+    }
+
+    /** Opens the mic for the retry once the hint has been said (gives up after ~6 s of waiting for the voice). */
+    private fun retryAfterVoice(tries: Int) {
+        web.postDelayed({
+            if (!resumed || listening) return@postDelayed
+            if (Jarvis.speaking() && tries < 15) retryAfterVoice(tries + 1) else listen(1)
+        }, if (tries == 0) 700L else 400L)
+    }
 
     // ---------- page bridge ----------
 

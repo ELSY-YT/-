@@ -49,6 +49,7 @@ object Jarvis {
         actions = Actions(app, store) { say(it) }
         actions.research = { kind, v -> if (kind == "web") webAnswer(v) else recon(v) }
         actions.onHelp = { emit("help") }
+        actions.onSuggest = { step, question -> suggested = step; suggestedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
         hands = Hands({ llm() }, actions, { prefs.handsSteps }, { prefs.backend == "local" && "0.5B" in prefs.localModel })
         initTts()
         if (Build.VERSION.SDK_INT >= 26) {
@@ -82,7 +83,35 @@ object Jarvis {
                     LlamaBridge.ensure(prefs.localModel, prefs.nCtx, prefs.threads)
             }
         }
+        idleLater()
     }
+
+    // ---------- free the model after a quiet spell (Settings → Поведение) ----------
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val idleR = Runnable { if (!busy) releaseModel() }
+
+    /** Called after every task: N minutes later, if nothing else happened, the model leaves RAM (it loads again on the next question). */
+    private fun idleLater() {
+        main.removeCallbacks(idleR)
+        val m = prefs.idleMin
+        if (m > 0) main.postDelayed(idleR, m * 60_000L)
+    }
+
+    // ---------- follow-up without the wake word ----------
+    @Volatile private var followAt = 0L
+
+    /** After an answer or a question back: the next phrase within a few seconds needs no «Джарвис». */
+    private fun askFollow() { if (prefs.followUp) followAt = android.os.SystemClock.elapsedRealtime() }
+
+    /** For the mic (screen or wake-word service): true once, when the answer has been said and a follow-up may come. */
+    @Synchronized fun takeFollow(): Boolean {
+        val at = followAt
+        if (at == 0L || busy || speaking()) return false
+        followAt = 0L
+        return android.os.SystemClock.elapsedRealtime() - at < 120_000
+    }
+
+    fun followWaiting() = followAt != 0L
 
     /** (Re)creates the speech engine with the chosen engine, voice, pitch and rate. */
     fun initTts() {
@@ -155,6 +184,33 @@ object Jarvis {
     /** A reminder is due: show it and say it, even if the voice is still starting. */
     fun announce(text: String) { if (ttsReady) say(text) else { emit("say", "text" to text); queued.add(text) } }
 
+    // «Не нашёл X, ближе всего Y — открыть?»: the step waiting for «да»
+    @Volatile private var suggested: Step? = null
+    @Volatile private var suggestedAt = 0L
+    private val YES_STEP = setOf("открой", "открывай", "звони", "позвони", "набери", "конечно", "да давай", "да открой", "да позвони", "верно", "правильно")
+
+    /** A streamed model answer: each finished sentence is spoken at once, the full text is shown and remembered. */
+    private fun speakAnswer(prompt: String, maxTokens: Int): String {
+        val ss = SentenceStream(3)
+        var spoke = false
+        fun part(s: String) {
+            val c = brain.calmPart(s)
+            if (c.isBlank() || actions.stopped) return
+            spoke = true
+            if (prefs.speak && ttsReady) tts?.speak(c, TextToSpeech.QUEUE_ADD, null, "s" + System.nanoTime())
+        }
+        val raw = llm().chatStream(prompt, maxTokens) { full ->
+            for (x in ss.update(full)) part(x)
+            !ss.done && !actions.stopped
+        }
+        ss.finish(raw)?.let { part(it) }
+        val a = brain.calm(raw)
+        if (!spoke) { say(a); return a }
+        emit("say", "text" to a)
+        lastSaid = a
+        return a
+    }
+
     private val HANDS = Regex("^(сам|сама|руками|сделай сам|сделай сама)[,:!. ]+", RegexOption.IGNORE_CASE)
     private val YES = setOf("да", "ага", "сохрани", "сохраняй", "ок", "окей", "давай", "подтверждаю")
     private val NO = setOf("нет", "отмена", "не надо", "не сохраняй", "отмени")
@@ -180,11 +236,17 @@ object Jarvis {
         if (!free) { emit("error", "text" to "Я ещё выполняю прошлую задачу. Скажите «стоп» или нажмите «Стоп», если надо прервать."); return }
         emit("user", "text" to t)
         emit("busy", "on" to true)
+        followAt = 0L
+        main.removeCallbacks(idleR)
         worker.execute {
             try {
                 val n = Brain.norm(brain.clean(t))
                 val p = pending
+                val sg = suggested?.takeIf { android.os.SystemClock.elapsedRealtime() - suggestedAt < 90_000 }
+                suggested = null
                 when {
+                    sg != null && (n in YES || n in YES_STEP) -> { actions.stopped = false; actions.runAll(listOf(sg), { emit("step", "text" to it) }) }
+                    sg != null && n in NO -> say("Хорошо.")
                     p != null && n in YES -> { store.put(p); pending = null; say("Сохранил команду «${p.name}».") ; emit("commands") }
                     p != null && n in NO -> { pending = null; say("Не сохраняю.") }
                     handsMode || HANDS.containsMatchIn(brain.clean(t)) -> {
@@ -195,10 +257,15 @@ object Jarvis {
                     }
                     !brain.isCreate(t) && brain.deleteTarget(t) == null && brain.isChat(t) -> {
                         pending = null
+                        actions.stopped = false
                         val q = brain.clean(t)
-                        val a = brain.calm(llm().chat(brain.promptChat(q), 160))
+                        brain.chatBudget = ((prefs.nCtx - 200) * 2).coerceIn(900, 14000)
+                        val a = try { speakAnswer(brain.promptChat(q), 160) } catch (e: IllegalStateException) {
+                            // a long talk filled n_ctx: start the memory over instead of failing
+                            if (e.message?.contains("контекст") == true && brain.historySize() > 0) { brain.forget(); speakAnswer(brain.promptChat(q), 160) } else throw e
+                        }
                         brain.remember(q, a)
-                        say(a)
+                        if (!actions.stopped) askFollow()
                     }
                     else -> {
                         pending = null
@@ -223,6 +290,7 @@ object Jarvis {
                 busy = false
                 cancelNotice()
                 emit("busy", "on" to false)
+                idleLater()
             }
         }
     }
@@ -251,9 +319,9 @@ object Jarvis {
             sb.append("\nТекст первой страницы: ").append(page.optString("text").take(1200))
         }
         if (actions.stopped) return "остановлено"
-        val answer = runCatching { brain.calm(llm().chat(brain.promptAnswer(q, sb.toString()), 160)) }
-            .getOrElse { "Нашёл несколько результатов, сэр, они на экране." }
-        say(answer)
+        runCatching { speakAnswer(brain.promptAnswer(q, sb.toString()), 160) }
+            .onSuccess { if (!actions.stopped) askFollow() }
+            .onFailure { say("Нашёл несколько результатов, сэр, они на экране.") }
         return "ответил по ${arr.length()} результатам"
     }
 
