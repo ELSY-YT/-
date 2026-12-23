@@ -12,8 +12,8 @@ android {
         applicationId = "com.jarvis.app"
         minSdk = 26
         targetSdk = 34          // 34, not 35: keeps the classic status bar instead of forced edge-to-edge
-        versionCode = 27
-        versionName = "4.4"
+        versionCode = 28
+        versionName = "4.5"
         ndk { abiFilters += listOf("arm64-v8a") }   // llama.cpp needs a 64-bit phone
         externalNativeBuild {
             cmake {

@@ -248,7 +248,7 @@ class Brain(private val store: CommandStore) {
             "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "скриншот", "заблокируй", "нажми Отправить", "введи привет"),
             "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
             "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
-                "случайное число от 1 до 10", "выбери между чаем и кофе"),
+                "случайное число от 1 до 10", "выбери между чаем и кофе", "ндс с 1200", "чаевые 10 процентов с 2500", "раздели 3000 на 4"),
             "Напоминания" to listOf("напомни через 10 минут выключить плиту", "напомни в 18:30 позвонить маме", "напомни завтра в 9 купить хлеб",
                 "покажи напоминания", "отмени напоминания"),
             "Секундомер, единицы, даты" to listOf("запусти секундомер", "сколько прошло", "стоп секундомер", "переведи 10 км в мили",
@@ -848,6 +848,24 @@ ${actionList()}${commandList()}"""
         return "Выбираю: " + opts.random() + "."
     }
 
+    /** "ндс с 1200", "добавь ндс к 1000", "чаевые 10 процентов с 2500", "раздели счёт 3000 на 4". Whole numbers, no model. */
+    fun bill(raw: String): String? {
+        val t = numify(norm(tidy(raw)).trim())
+        fun r(x: Double) = fmt(Math.round(x * 100) / 100.0)
+        Regex("^(?:сколько )?(?:ндс|налог) (?:с|в|от|из) (\\d{1,9})(?: рублей| руб)?$").find(t)?.let {
+            val n = it.groupValues[1].toDouble(); return "НДС 20 процентов: " + r(n * 20 / 120) + ", без налога " + r(n * 100 / 120) + "." }
+        Regex("^(?:добавь|прибавь|накинь|начисли) ндс (?:к|на) (\\d{1,9})(?: рублей| руб)?$").find(t)?.let {
+            val n = it.groupValues[1].toDouble(); return "НДС " + r(n * 0.2) + ", итого " + r(n * 1.2) + "." }
+        Regex("^(?:сколько )?(?:оставить |дать |посчитай )?чаевы\\p{L}*(?: (\\d{1,3}) процент\\p{L}*)? (?:с|от|на|для) (\\d{1,9})(?: рублей| руб)?$").find(t)?.let {
+            val p = it.groupValues[1].toIntOrNull() ?: 10; val n = it.groupValues[2].toDouble()
+            return "Чаевые $p процентов: " + r(n * p / 100) + ", итого " + r(n * (100 + p) / 100) + "." }
+        Regex("^(?:раздели|разделить|поделить|подели) (?:счет |чек )?(\\d{1,9})(?: рублей| руб)? (?:на|между) (\\d{1,3})(?: человек\\p{L}*| друзей)?$").find(t)?.let {
+            val n = it.groupValues[1].toDouble(); val k = it.groupValues[2].toInt()
+            if (k < 1) return "Делить не на кого."
+            return "По " + r(n / k) + " с человека." }
+        return null
+    }
+
     /** "какой день недели 31 декабря 2027", "сколько дней до пятницы". Pure calendar arithmetic, no model. */
     fun dateQ(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
         val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
@@ -934,6 +952,7 @@ ${actionList()}${commandList()}"""
         relDate(clause)?.let { return Step("say", it) }
         calInfo(clause)?.let { return Step("say", it) }
         dateQ(clause)?.let { return Step("say", it) }
+        bill(clause)?.let { return Step("say", it) }
         choose(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
