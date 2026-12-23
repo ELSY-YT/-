@@ -248,7 +248,7 @@ class Brain(private val store: CommandStore) {
             "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "скриншот", "заблокируй", "нажми Отправить", "введи привет"),
             "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
             "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
-                "случайное число от 1 до 10"),
+                "случайное число от 1 до 10", "выбери между чаем и кофе"),
             "Напоминания" to listOf("напомни через 10 минут выключить плиту", "напомни в 18:30 позвонить маме", "напомни завтра в 9 купить хлеб",
                 "покажи напоминания", "отмени напоминания"),
             "Секундомер, единицы, даты" to listOf("запусти секундомер", "сколько прошло", "стоп секундомер", "переведи 10 км в мили",
@@ -839,6 +839,15 @@ ${actionList()}${commandList()}"""
 
     private val WD_GEN = listOf("понедельника", "вторника", "среды", "четверга", "пятницы", "субботы", "воскресенья")
 
+    /** "выбери между чаем и кофе", "что выбрать: пиццу или суши". Random pick, no model. */
+    fun choose(raw: String): String? {
+        val s = tidy(raw).trim().trimEnd('?', '.', '!')
+        val m = Regex("^(?:джарвис,? )?(?:выбери|выбирай|реши|что выбрать|что лучше|выбрать)(?: мне)?[:,]? ?(?:между )?(.+)$", RegexOption.IGNORE_CASE).find(s) ?: return null
+        val opts = m.groupValues[1].split(Regex("\\s+(?:или|либо)\\s+|\\s+и\\s+|,\\s*")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (opts.size < 2 || opts.size > 8 || opts.any { it.length > 40 }) return null
+        return "Выбираю: " + opts.random() + "."
+    }
+
     /** "какой день недели 31 декабря 2027", "сколько дней до пятницы". Pure calendar arithmetic, no model. */
     fun dateQ(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
         val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
@@ -925,6 +934,7 @@ ${actionList()}${commandList()}"""
         relDate(clause)?.let { return Step("say", it) }
         calInfo(clause)?.let { return Step("say", it) }
         dateQ(clause)?.let { return Step("say", it) }
+        choose(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
         timerArg(tn)?.let { return Step("timer", it) }

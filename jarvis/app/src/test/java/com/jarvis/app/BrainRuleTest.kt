@@ -206,6 +206,14 @@ class BrainRuleTest {
         assertNull(brain.dateQ("какой день недели завтра", d)); assertNull(brain.dateQ("до выходных", d))
     }
 
+    @Test fun choose_pick() {
+        val r = brain.choose("выбери между чаем и кофе")!!
+        assertTrue(r == "Выбираю: чаем." || r == "Выбираю: кофе.")
+        assertNotNull(brain.choose("что выбрать пиццу или суши или плов"))
+        assertNull(brain.choose("выбери чай")); assertNull(brain.choose("таймер на 5 минут"))
+        assertNotNull(brain.rule("выбери между красным и синим"))
+    }
+
     @Test fun never_throws() {
         val junk = listOf("", " ", "?", "таймер на", "таймер на 99999999999 минут", "будильник на 99", "громкость 999999", "случайное число от 999999999 до 1",
             "сколько будет", "сколько будет * * *", "сколько будет 1/0", "скажи", "скажи скажи скажи время", "открой", "...", "джарвис",
