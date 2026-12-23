@@ -804,6 +804,39 @@ ${actionList()}${commandList()}"""
         return "$label — ${WD[d.dayOfWeek.value - 1]}, ${d.dayOfMonth} ${MONTHS_G[d.monthValue - 1]}."
     }
 
+    private val MONTHS_N = listOf("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь")
+
+    /** "какой сейчас год/месяц", "какая неделя", "високосный ли год", "сколько дней до выходных / конца месяца / года". No model. */
+    fun calInfo(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
+        val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
+        fun days(n: Long, what: String): String {
+            if (n <= 0L) return "$what — уже сегодня."
+            val left = if (plural(n, "1", "2", "5") == "1") "остался" else "осталось"
+            return "До $what $left $n " + plural(n, "день", "дня", "дней") + "."
+        }
+        val cd = java.time.temporal.ChronoUnit.DAYS
+        return when {
+            Regex("^(?:какой|который) (?:сейчас |сегодня )?год(?: сейчас)?$|^какой год на дворе$").matches(t) -> "Сейчас ${today.year} год."
+            Regex("^какой (?:сейчас |сегодня )?месяц(?: сейчас)?$").matches(t) -> "Сейчас ${MONTHS_N[today.monthValue - 1]}."
+            Regex("^какая (?:сейчас |сегодня )?неделя(?: года)?(?: сейчас)?$").matches(t) ->
+                "Идёт ${today.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)}-я неделя года."
+            Regex("^(?:этот |текущий )?год високосный(?: или нет)?$|^високосный ли (?:этот |текущий )?год$|^сейчас високосный год$").matches(t) ->
+                if (today.isLeapYear) "Да, ${today.year} год високосный." else "Нет, ${today.year} год не високосный."
+            Regex("^сколько дней в (?:этом |текущем )?месяце$").matches(t) -> {
+                val n = today.lengthOfMonth(); "В этом месяце $n " + plural(n.toLong(), "день", "дня", "дней") + "."
+            }
+            Regex("^(?:сколько )?(?:еще )?(?:дней )?(?:осталось |остается )?до выходных$|^когда выходные$|^скоро выходные$").matches(t) -> {
+                val dow = today.dayOfWeek.value
+                if (dow >= 6) "Выходные уже идут." else days((6 - dow).toLong(), "выходных")
+            }
+            Regex("^(?:сколько )?(?:еще )?(?:дней )?(?:осталось |остается )?до конца месяца$").matches(t) ->
+                days(cd.between(today, today.withDayOfMonth(today.lengthOfMonth())), "конца месяца")
+            Regex("^(?:сколько )?(?:еще )?(?:дней )?(?:осталось |остается )?до конца года$").matches(t) ->
+                days(cd.between(today, java.time.LocalDate.of(today.year, 12, 31)), "конца года")
+            else -> null
+        }
+    }
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
@@ -868,6 +901,7 @@ ${actionList()}${commandList()}"""
         }
         worldTime(clause)?.let { return Step("say", it) }
         relDate(clause)?.let { return Step("say", it) }
+        calInfo(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
         calc(clause)?.let { return Step("say", it) }
         timerArg(tn)?.let { return Step("timer", it) }
