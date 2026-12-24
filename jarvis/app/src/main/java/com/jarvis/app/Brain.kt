@@ -1105,6 +1105,17 @@ ${actionList()}${commandList()}"""
             if (k > 1) f.add(k)
             return if (f.size == 1) "${f[0]} простое." else f.joinToString(" на ")
         }
+        Regex("^(?:посчитай |найди )?(среднее|сумма|сумму|максимум|минимум|наибольшее|наименьшее)(?: арифметическое)?(?: из| чисел| от)? ((?:-?\\d+(?:\\.\\d+)?(?:,? и | |, ?)?){2,20})$").find(t)?.let { m ->
+            val xs = Regex("-?\\d+(?:\\.\\d+)?").findAll(m.groupValues[2]).map { it.value.toDouble() }.toList()
+            if (xs.size < 2) return null
+            val r = when (m.groupValues[1]) {
+                "среднее" -> xs.sum() / xs.size
+                "сумма", "сумму" -> xs.sum()
+                "максимум", "наибольшее" -> xs.max()
+                else -> xs.min()
+            }
+            return fmt(Math.round(r * 100) / 100.0)
+        }
         Regex("^$n в степени $n$").find(t)?.let { m ->
             val r = Math.pow(m.groupValues[1].toDouble(), m.groupValues[2].toDouble()); return fmt(r)
         }
