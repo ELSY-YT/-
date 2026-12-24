@@ -308,6 +308,20 @@ class BrainRuleTest {
         assertEquals("1 доллар — это 80 рублей.", Currency.say(1.0, "USD", "RUB", rub, ""))
     }
 
+    @Test fun weather_voice() {
+        assertEquals(Step("weather", "w|0|"), brain.rule("какая погода"))
+        assertEquals(Step("weather", "w|0|москве"), brain.rule("погода в Москве"))
+        assertEquals(Step("weather", "w|1|"), brain.rule("какая погода завтра"))
+        assertEquals(Step("weather", "rain:дождь|1|"), brain.rule("будет ли дождь завтра"))
+        assertEquals(Step("weather", "rain:дождь|0|"), brain.rule("нужен ли зонт"))
+        assertEquals(Step("weather", "temp|0|"), brain.rule("сколько градусов на улице"))
+        assertTrue(Weather.candidates("Казани").contains("Казань"))
+        assertTrue(Weather.candidates("Москве").contains("Москва"))
+        assertEquals("Завтра пасмурно, днём 1 градус, ночью минус 3 градуса, осадки до 40%.",
+            Weather.say("w", 1, "", 0.0, 0.0, 3, 0.0, 1.0, -3.0, 3, 40, ""))
+        assertTrue(Weather.say("rain:дождь", 1, "", 0.0, 0.0, 3, 0.0, 1.0, -3.0, 61, 80, "").startsWith("Да, завтра"))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))

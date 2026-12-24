@@ -139,6 +139,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "mem_forget" -> (mem?.forget(s.v) ?: 0).let { n -> if (n == 0) "Про это я ничего не помню." else if (s.v.startsWith("вс")) "Забыл всё, что помнил." else "Забыл." }.also(say)
         "shop" -> shopDo(s.v).also(say)
         "fx" -> fx(s.v).also(say)
+        "weather" -> weather(s.v).also(say)
         "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
     }
@@ -510,6 +511,48 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val r = cache!!.getJSONObject("rates"); val m = HashMap<String, Double>()
         for (k in r.keys()) m[k] = r.getDouble(k)
         return Currency.say(amount, p[1], p[2], m, note)
+    }
+
+    /** 5.9: weather by voice. Open-Meteo, no key; the city is remembered in weather.json, last forecast is kept for offline. */
+    private fun weather(v: String): String {
+        val p = v.split('|'); val kind = p[0]; val d = p[1].toIntOrNull() ?: 0
+        val file = File(ctx.filesDir, "weather.json")
+        val st = runCatching { JSONObject(file.readText()) }.getOrNull() ?: JSONObject()
+        val said = p.getOrElse(2) { "" }
+        var city = said.ifEmpty { st.optString("home") }
+        if (city.isEmpty()) return "Скажите, например: погода в Москве, сэр. Я запомню город."
+        return runCatching {
+            fun get(u: String): String {
+                val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 7000; c.setRequestProperty("User-Agent", "Jarvis/5.9")
+                return c.inputStream.bufferedReader().readText()
+            }
+            var lat = 0.0; var lon = 0.0; var name = city
+            val known = st.optJSONObject("geo")?.optJSONObject(city.lowercase())
+            if (known != null) { lat = known.getDouble("lat"); lon = known.getDouble("lon"); name = known.getString("name") }
+            else {
+                var found = false
+                for (cand in Weather.candidates(city)) {
+                    val r = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=ru&name=" + java.net.URLEncoder.encode(cand, "UTF-8")))
+                    val a = r.optJSONArray("results")
+                    if (a != null && a.length() > 0) { val o = a.getJSONObject(0)
+                        lat = o.getDouble("latitude"); lon = o.getDouble("longitude"); name = o.optString("name", cand); found = true
+                        val geo = st.optJSONObject("geo") ?: JSONObject()
+                        geo.put(city.lowercase(), JSONObject().put("lat", lat).put("lon", lon).put("name", name)); st.put("geo", geo)
+                        break }
+                }
+                if (!found) return "Не нашёл город «$city», сэр. Назовите ещё раз."
+            }
+            if (said.isNotEmpty()) st.put("home", name)
+            val j = JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3&wind_speed_unit=ms"))
+            file.writeText(st.toString())
+            val cur = j.getJSONObject("current"); val dl = j.getJSONObject("daily")
+            val i = d.coerceIn(0, dl.getJSONArray("time").length() - 1)
+            val showCity = if (said.isNotEmpty()) name else ""
+            Weather.say(kind, i, showCity, cur.getDouble("temperature_2m"), cur.getDouble("apparent_temperature"), cur.getInt("weather_code"),
+                cur.getDouble("wind_speed_10m"), dl.getJSONArray("temperature_2m_max").getDouble(i), dl.getJSONArray("temperature_2m_min").getDouble(i),
+                dl.getJSONArray("weather_code").getInt(i), dl.getJSONArray("precipitation_probability_max").optInt(i, 0), "")
+        }.getOrElse { if (it is java.io.IOException || it is org.json.JSONException) "Не получилось узнать погоду: похоже, нет интернета, сэр." else "Не получилось узнать погоду, сэр." }
     }
 
     private fun shopDo(v: String): String {
