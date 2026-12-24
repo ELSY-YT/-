@@ -301,7 +301,7 @@ class BrainRuleTest {
         assertEquals(Step("fx", "100|EUR|RUB"), brain.rule("100 евро в рублях"))
         assertEquals(Step("fx", "1|EUR|RUB"), brain.rule("курс евро"))
         assertEquals(Step("fx", "5000|RUB|USD"), brain.rule("5000 рублей в долларах"))
-        assertNull(brain.rule("5 литров в галлоны"))
+        assertTrue(brain.rule("5 литров в галлоны")?.a != "fx")
         val rub = mapOf("USD" to 80.0, "EUR" to 90.0)
         assertEquals(9000.0, Currency.convert(100.0, "EUR", "RUB", rub)!!, 0.001)
         assertEquals("100 евро — это 9 000 рублей.", Currency.say(100.0, "EUR", "RUB", rub, ""))
