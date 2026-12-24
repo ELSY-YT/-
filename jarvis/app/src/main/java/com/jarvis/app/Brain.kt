@@ -1105,17 +1105,31 @@ ${actionList()}${commandList()}"""
             if (k > 1) f.add(k)
             return if (f.size == 1) "${f[0]} простое." else f.joinToString(" на ")
         }
-        Regex("^(?:посчитай |найди )?(среднее|сумма|сумму|максимум|минимум|наибольшее|наименьшее)(?: арифметическое)?(?: из| чисел| от)? ((?:-?\\d+(?:\\.\\d+)?(?:,? и | |, ?)?){2,20})$").find(t)?.let { m ->
+        Regex("^(?:посчитай |найди )?(среднее|сумма|сумму|максимум|минимум|наибольшее|наименьшее|медиана)(?: арифметическое)?(?: из| чисел| от)? ((?:-?\\d+(?:\\.\\d+)?(?:,? и | |, ?)?){2,20})$").find(t)?.let { m ->
             val xs = Regex("-?\\d+(?:\\.\\d+)?").findAll(m.groupValues[2]).map { it.value.toDouble() }.toList()
             if (xs.size < 2) return null
             val r = when (m.groupValues[1]) {
                 "среднее" -> xs.sum() / xs.size
                 "сумма", "сумму" -> xs.sum()
+                "медиана" -> xs.sorted().let { if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
                 "максимум", "наибольшее" -> xs.max()
                 else -> xs.min()
             }
             return fmt(Math.round(r * 100) / 100.0)
         }
+        Regex("^(синус|косинус|тангенс|модуль|логарифм|натуральный логарифм|десятичный логарифм) (?:числа |от )?$n(?: градус\\p{L}*)?$").find(t)?.let { m ->
+            val x = m.groupValues[2].toDouble()
+            val r = when (m.groupValues[1]) {
+                "синус" -> Math.sin(Math.toRadians(x))
+                "косинус" -> Math.cos(Math.toRadians(x))
+                "тангенс" -> { if (Math.abs(Math.cos(Math.toRadians(x))) < 1e-9) return "Не определён."; Math.tan(Math.toRadians(x)) }
+                "модуль" -> Math.abs(x)
+                "натуральный логарифм" -> { if (x <= 0) return "Логарифм определён только для положительных."; Math.log(x) }
+                else -> { if (x <= 0) return "Логарифм определён только для положительных."; Math.log10(x) }
+            }
+            return fmt(Math.round(r * 10000) / 10000.0 + 0.0)
+        }
+        Regex("^(?:число )?пи$").find(t)?.let { return "3,1416" }
         Regex("^$n в степени $n$").find(t)?.let { m ->
             val r = Math.pow(m.groupValues[1].toDouble(), m.groupValues[2].toDouble()); return fmt(r)
         }

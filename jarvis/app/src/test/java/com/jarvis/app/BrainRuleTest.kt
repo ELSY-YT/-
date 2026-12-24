@@ -274,6 +274,15 @@ class BrainRuleTest {
         assertNull(brain.mathFn("таймер на 5 минут"))
     }
 
+    @Test fun math_trig() {
+        assertEquals("0,5", brain.mathFn("синус 30"))
+        assertEquals("0", brain.mathFn("косинус 90"))
+        assertEquals("5", brain.mathFn("модуль 5"))
+        assertEquals("2", brain.mathFn("логарифм 100"))
+        assertEquals("5", brain.mathFn("медиана 9 1 5"))
+        assertNull(brain.mathFn("таймер на 5 минут"))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))
