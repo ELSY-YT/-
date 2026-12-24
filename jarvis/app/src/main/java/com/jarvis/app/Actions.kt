@@ -138,6 +138,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "mem_put" -> (mem?.put(s.v)?.takeIf { it.isNotEmpty() }?.let { "Запомнил: $it." } ?: "Не понял, что запомнить.").also(say)
         "mem_forget" -> (mem?.forget(s.v) ?: 0).let { n -> if (n == 0) "Про это я ничего не помню." else if (s.v.startsWith("вс")) "Забыл всё, что помнил." else "Забыл." }.also(say)
         "shop" -> shopDo(s.v).also(say)
+        "fx" -> fx(s.v).also(say)
         "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
     }
@@ -485,6 +486,31 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     private val WA = listOf("com.whatsapp", "com.whatsapp.w4b")
 
     /** «напиши Маше в телеграм привет»: finds the contact, reads the draft back and waits for «да». Never sends by itself. */
+
+    /** Rates of the Central Bank of Russia, cached for the day; offline falls back to the last saved rate with its date. */
+    private fun fx(v: String): String {
+        val p = v.split('|'); val amount = p[0].toDoubleOrNull() ?: return "Не понял сумму."
+        val file = File(ctx.filesDir, "fx.json")
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        var cache = runCatching { JSONObject(file.readText()) }.getOrNull()
+        var note = ""
+        if (cache == null || cache.optString("day") != today) {
+            val fresh = runCatching {
+                val c = java.net.URL("https://www.cbr-xml-daily.ru/daily_json.js").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 6000
+                val j = JSONObject(c.inputStream.bufferedReader().readText()).getJSONObject("Valute")
+                val rates = JSONObject()
+                for (k in j.keys()) { val o = j.getJSONObject(k); rates.put(k, o.getDouble("Value") / o.getDouble("Nominal")) }
+                JSONObject().put("day", today).put("rates", rates).also { file.writeText(it.toString()) }
+            }.getOrNull()
+            if (fresh != null) cache = fresh
+            else if (cache != null) note = ", по курсу ЦБ на " + cache.optString("day").split('-').reversed().joinToString(".") + ", интернета сейчас нет"
+            else return "Нет интернета, а сохранённого курса у меня ещё нет."
+        }
+        val r = cache!!.getJSONObject("rates"); val m = HashMap<String, Double>()
+        for (k in r.keys()) m[k] = r.getDouble(k)
+        return Currency.say(amount, p[1], p[2], m, note)
+    }
 
     private fun shopDo(v: String): String {
         val sh = shop ?: return "Список покупок сейчас недоступен."

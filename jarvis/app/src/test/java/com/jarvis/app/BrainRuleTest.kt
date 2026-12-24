@@ -296,6 +296,18 @@ class BrainRuleTest {
         assertEquals(1, sh.remove(listOf("молоко")))
     }
 
+    @Test fun fx_rates() {
+        assertEquals(Step("fx", "1|USD|RUB"), brain.rule("сколько стоит доллар"))
+        assertEquals(Step("fx", "100|EUR|RUB"), brain.rule("100 евро в рублях"))
+        assertEquals(Step("fx", "1|EUR|RUB"), brain.rule("курс евро"))
+        assertEquals(Step("fx", "5000|RUB|USD"), brain.rule("5000 рублей в долларах"))
+        assertNull(brain.rule("5 литров в галлоны"))
+        val rub = mapOf("USD" to 80.0, "EUR" to 90.0)
+        assertEquals(9000.0, Currency.convert(100.0, "EUR", "RUB", rub)!!, 0.001)
+        assertEquals("100 евро — это 9 000 рублей.", Currency.say(100.0, "EUR", "RUB", rub, ""))
+        assertEquals("1 доллар — это 80 рублей.", Currency.say(1.0, "USD", "RUB", rub, ""))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))
