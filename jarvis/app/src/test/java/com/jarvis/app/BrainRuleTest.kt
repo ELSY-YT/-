@@ -283,6 +283,19 @@ class BrainRuleTest {
         assertNull(brain.mathFn("таймер на 5 минут"))
     }
 
+    @Test fun shop_list() {
+        val sh = ShopList(null); brain.shop = sh
+        assertEquals(Step("shop", "add|молоко;хлеб"), brain.rule("добавь молоко и хлеб в покупки"))
+        assertEquals(Step("shop", "read"), brain.rule("что купить"))
+        assertEquals(Step("shop", "clear"), brain.rule("очисти список покупок"))
+        assertEquals(listOf("молоко", "хлеб"), sh.add(listOf("молоко", "хлеб")))
+        assertTrue(sh.add(listOf("молока")).isEmpty())
+        assertEquals("В списке покупок 2 позиции: молоко и хлеб.", sh.say())
+        assertEquals(Step("shop", "del|молоко"), brain.rule("я купил молоко"))
+        assertNull(brain.rule("я купил машину"))
+        assertEquals(1, sh.remove(listOf("молоко")))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))

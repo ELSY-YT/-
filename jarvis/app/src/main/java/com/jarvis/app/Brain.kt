@@ -93,6 +93,8 @@ class Brain(private val store: CommandStore) {
 
     /** «запомни, что ключи в ящике»: set by Jarvis; rules read it for «где ключи», Actions write it. */
     var mem: MemStore? = null
+    /** «добавь молоко в покупки»: set by Jarvis. */
+    var shop: ShopList? = null
     /** Settings → «Утро и ночь»: «доброе утро» / «спокойной ночи» give a short summary instead of the plain built-in command. */
     @Volatile var routines = true
 
@@ -260,6 +262,7 @@ class Brain(private val store: CommandStore) {
             "Состояние телефона" to listOf("сколько заряда", "заряжается ли телефон", "сколько памяти свободно", "сколько оперативки занято",
                 "какой у меня Android", "какой wifi подключён"),
             "Моя память" to listOf("запомни, что ключи в ящике", "где ключи?", "что ты помнишь", "забудь про ключи"),
+            "Список покупок" to listOf("добавь молоко и хлеб в покупки", "что купить", "вычеркни молоко", "очисти список покупок"),
             "Утро и ночь" to listOf("доброе утро", "спокойной ночи"),
             "Цепочки" to listOf("таймер на 5 минут и включи фонарик", "громкость 50 и следующий трек", "открой ютуб, потом сделай громче"),
             "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "сделай скриншот", "заблокируй экран", "нажми Отправить", "введи привет"),
@@ -1348,6 +1351,34 @@ ${actionList()}${commandList()}"""
         return null
     }
 
+
+    // ---------- 5.7: shopping list ----------
+    private val SHOP_W = "(?:мой |наш |мою )?(?:список )?(?:покупок|покупки|продуктов|продукты|магазин)"
+    private val R_SHOP_ADD = Regex("^(?:добавь|положи|занеси|внеси|запиши|закинь|поставь) (.+?) (?:в|на) $SHOP_W$")
+    private val R_SHOP_ADD2 = Regex("^(?:добавь|запиши|занеси|внеси) (?:в|на) $SHOP_W (.+)$")
+    private val R_SHOP_READ = Regex("^(?:что (?:мне |нам )?(?:надо |нужно |еще |там )?(?:купить|взять)(?: в магазине)?|что (?:там )?(?:у меня )?(?:в|по) (?:моем |нашем )?(?:списке покупок|списку|покупках)|(?:прочитай|покажи|озвучь|назови|скажи)(?: мне)? (?:мой |весь |наш )?(?:список покупок|покупки)|(?:мой |наш )?список покупок|покупки)$")
+    private val R_SHOP_DEL = Regex("^(?:убери|удали|вычеркни|сотри) (.+?) (?:из|со) (?:моего |нашего )?(?:списка )?(?:покупок|покупки|продуктов)$|^вычеркни (.+)$")
+    private val R_SHOP_BOUGHT = Regex("^(?:я |мы )?(?:купил|купила|купили|взял|взяла|взяли) (.+)$")
+    private val R_SHOP_CLEAR = Regex("^(?:очисти|удали|сотри|сбрось|обнули|опустоши) (?:весь |мой |наш )?(?:список покупок|покупки|список продуктов)$")
+
+    private fun shopItems(s: String): List<String> =
+        s.split(Regex("\\s+и\\s+|,|;")).map { it.trim().trim('.', '!', '?', ' ') }.filter { it.isNotEmpty() }
+
+    /** One-phrase shopping commands; a «купил X» only counts when X is really on the list. */
+    fun shopStep(t: String): Step? {
+        if (R_SHOP_CLEAR.matches(t)) return Step("shop", "clear")
+        if (R_SHOP_READ.matches(t)) return Step("shop", "read")
+        R_SHOP_ADD.find(t)?.let { m -> val l = shopItems(m.groupValues[1]); if (l.isNotEmpty() && !t.startsWith("запиши заметк")) return Step("shop", "add|" + l.joinToString(";")) }
+        R_SHOP_ADD2.find(t)?.let { m -> val l = shopItems(m.groupValues[1]); if (l.isNotEmpty()) return Step("shop", "add|" + l.joinToString(";")) }
+        R_SHOP_DEL.find(t)?.let { m -> val l = shopItems(m.groupValues[1].ifEmpty { m.groupValues[2] }); if (l.isNotEmpty()) return Step("shop", "del|" + l.joinToString(";")) }
+        R_SHOP_BOUGHT.find(t)?.let { m ->
+            val l = shopItems(m.groupValues[1])
+            val sh = shop
+            if (sh != null && l.isNotEmpty() && l.all { sh.has(it) }) return Step("shop", "del|" + l.joinToString(";"))
+        }
+        return null
+    }
+
     // ---------- 4.9: personal memory ----------
     private val R_MEM_PUT = Regex("^(?:запомни|запомните|запиши себе|заруби себе на носу)[,:]?\\s+(?:что\\s+|то что\\s+|,\\s*что\\s+)?(.+)$", RegexOption.IGNORE_CASE)
     private val R_MEM_LIST = Regex("^(?:что ты (?:помнишь|запомнил|запомнила|знаешь обо мне|обо мне знаешь|помнишь обо мне|про меня знаешь)|покажи (?:что|все что) (?:ты )?(?:запомнил|помнишь)|твоя память|что в памяти|что ты еще помнишь)$")
@@ -1476,6 +1507,7 @@ ${actionList()}${commandList()}"""
         val t0 = norm(clause)
         // «напомни, где ключи» / «где мои ключи»: the user's own memory, before reminders take «напомни»
         memAsk(t0)?.let { return it }
+        shopStep(t0)?.let { return it }
         // reminders first: their text may hold any words ("напомни через час проверить почту")
         if (Regex("^(?:покажи |прочитай |назови |озвучь )?(?:мои |все )?напоминания$|^какие (?:у меня )?(?:есть )?напоминания$|^есть (?:ли )?напоминания$").matches(t0)) return Step("reminders", "list")
         if (Regex("^(?:отмени|удали|убери|сбрось|очисти|выключи) (?:мои |все )?(?:мои |все )?напоминани[ея]$").matches(t0)) return Step("reminders", "cancel")
@@ -1635,7 +1667,7 @@ ${actionList()}${commandList()}"""
         }
     }
 
-    private val WHOLE = setOf("clip_set", "reply", "cal_add")
+    private val WHOLE = setOf("clip_set", "reply", "cal_add", "shop")
     private val FREE_TEXT = setOf("sms", "note", "type", "say", "web_search", "browser_search", "recon", "msg", "mem_put")
 
     /**

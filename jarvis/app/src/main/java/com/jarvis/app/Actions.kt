@@ -38,6 +38,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var onAsk: ((String, String) -> Unit)? = null
     /** Set by Jarvis: «запомни, что…» facts. */
     var mem: MemStore? = null
+    /** Set by Jarvis: the shopping list. */
+    var shop: ShopList? = null
     /** Set by Jarvis: Settings → «Ночью убавлять яркость». */
     var nightDim: () -> Boolean = { false }
     /** A step waiting for a runtime permission: Jarvis runs it again once the user allows it (MainActivity asks). */
@@ -135,6 +137,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "phone" -> phoneState(s.v).also(say)
         "mem_put" -> (mem?.put(s.v)?.takeIf { it.isNotEmpty() }?.let { "Запомнил: $it." } ?: "Не понял, что запомнить.").also(say)
         "mem_forget" -> (mem?.forget(s.v) ?: 0).let { n -> if (n == 0) "Про это я ничего не помню." else if (s.v.startsWith("вс")) "Забыл всё, что помнил." else "Забыл." }.also(say)
+        "shop" -> shopDo(s.v).also(say)
         "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
     }
@@ -482,6 +485,23 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     private val WA = listOf("com.whatsapp", "com.whatsapp.w4b")
 
     /** «напиши Маше в телеграм привет»: finds the contact, reads the draft back and waits for «да». Never sends by itself. */
+
+    private fun shopDo(v: String): String {
+        val sh = shop ?: return "Список покупок сейчас недоступен."
+        val kind = v.substringBefore('|'); val items = v.substringAfter('|', "").split(';').filter { it.isNotBlank() }
+        return when (kind) {
+            "add" -> { val a = sh.add(items)
+                if (a.isEmpty()) "Это уже в списке покупок." else "Добавил в список покупок: " + a.joinToString(", ") + ". Всего " + sh.countWord(sh.total()) + "." }
+            "del" -> { val n = sh.remove(items); if (n == 0) "Такого в списке покупок нет." else "Вычеркнул. Осталось " + sh.countWord(sh.total()) + "." }
+            "clear" -> { val n = sh.total()
+                if (n == 0) "Список покупок и так пуст." else {
+                    val q = "Очистить список покупок, " + sh.countWord(n) + "? Скажите да."
+                    onSuggest?.invoke(Step("shop", "clearyes"), q) ?: say(q); "спросил: очистить покупки" } }
+            "clearyes" -> { sh.clear(); "Список покупок очищен." }
+            else -> sh.say()
+        }
+    }
+
     private fun msg(v: String): String {
         val p = v.split('|', limit = 3)
         if (p.size < 3) return "не понял сообщение"

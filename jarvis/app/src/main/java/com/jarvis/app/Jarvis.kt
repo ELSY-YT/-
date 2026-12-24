@@ -21,6 +21,7 @@ object Jarvis {
     lateinit var actions: Actions; private set
     private lateinit var brain: Brain
     lateinit var memory: MemStore; private set
+    lateinit var shopList: ShopList; private set
     lateinit var history: History; private set
     private lateinit var hands: Hands
     private lateinit var app: Context
@@ -58,8 +59,11 @@ object Jarvis {
         memory = MemStore(File(app.filesDir, "memory.json"))
         history = History(File(app.filesDir, "history.json"))
         brain.mem = memory
+        shopList = ShopList(File(app.filesDir, "shop.json"))
+        brain.shop = shopList
         actions = Actions(app, store) { say(it) }
         actions.mem = memory
+        actions.shop = shopList
         actions.nightDim = { prefs.nightDim }
         actions.onAsk = { prefix, question -> asked = prefix; askedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
         actions.research = { kind, v -> if (kind == "web") webAnswer(v) else recon(v) }
