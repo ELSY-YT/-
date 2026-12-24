@@ -239,6 +239,17 @@ class BrainRuleTest {
         assertNull(brain.mathFn("таймер на 5 минут"))
     }
 
+    @Test fun math_fn3() {
+        assertEquals("Да, 17 простое.", brain.mathFn("простое ли число 17"))
+        assertEquals("Нет, 18 не простое.", brain.mathFn("18 простое число"))
+        assertEquals("2", brain.mathFn("остаток от деления 17 на 5"))
+        assertEquals("1010", brain.mathFn("10 в двоичную"))
+        assertEquals("FF", brain.mathFn("255 в шестнадцатеричную"))
+        assertEquals("3600", brain.mathFn("сколько секунд в часе"))
+        assertEquals("1440", brain.mathFn("сколько минут в сутках"))
+        assertNull(brain.mathFn("таймер на 5 минут"))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))

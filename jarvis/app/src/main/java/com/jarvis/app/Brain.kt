@@ -969,6 +969,26 @@ ${actionList()}${commandList()}"""
         Regex("^(?:нод|наибольший общий делитель) (?:чисел )?(\\d{1,9}) и (\\d{1,9})$").find(t)?.let { m ->
             var x = m.groupValues[1].toLong(); var y = m.groupValues[2].toLong(); while (y != 0L) { val r = x % y; x = y; y = r }; return x.toString()
         }
+        Regex("^(?:(?:скажи )?(?:число )?(\\d{1,12}) (?:простое|простое число)|(?:простое ли|является ли простым) (?:число )?(\\d{1,12}))$").find(t)?.let { m ->
+            val k = (m.groupValues[1].ifEmpty { m.groupValues[2] }).toLong()
+            var pr = k >= 2; var i = 2L; while (pr && i * i <= k) { if (k % i == 0L) pr = false; i++ }
+            return if (pr) "Да, $k простое." else "Нет, $k не простое."
+        }
+        Regex("^(?:остаток от деления|остаток) (\\d{1,12}) на (\\d{1,12})$").find(t)?.let { m ->
+            val b = m.groupValues[2].toLong(); if (b == 0L) return "Делить на ноль нельзя."
+            return (m.groupValues[1].toLong() % b).toString()
+        }
+        Regex("^(?:переведи |перевод )?(\\d{1,12}) в (двоичн\\p{L}*|шестнадцатеричн\\p{L}*|восьмеричн\\p{L}*)(?: систему| код| вид)?$").find(t)?.let { m ->
+            val k = m.groupValues[1].toLong(); val w = m.groupValues[2]
+            val base = if (w.startsWith("дво")) 2 else if (w.startsWith("шест")) 16 else 8
+            return java.lang.Long.toString(k, base).uppercase()
+        }
+        Regex("^сколько (секунд|минут|часов) в (минуте|часе|сутках|неделе|году|дне)$").find(t)?.let { m ->
+            val unit = mapOf("секунд" to 1L, "минут" to 60L, "часов" to 3600L)[m.groupValues[1]]!!
+            val whole = mapOf("минуте" to 60L, "часе" to 3600L, "сутках" to 86400L, "дне" to 86400L, "неделе" to 604800L, "году" to 31536000L)[m.groupValues[2]]!!
+            if (whole <= unit) return null
+            return (whole / unit).toString()
+        }
         Regex("^$n в степени $n$").find(t)?.let { m ->
             val r = Math.pow(m.groupValues[1].toDouble(), m.groupValues[2].toDouble()); return fmt(r)
         }
