@@ -1086,6 +1086,25 @@ ${actionList()}${commandList()}"""
             if (whole <= unit) return null
             return (whole / unit).toString()
         }
+        Regex("^скидка $n ?(?:процент\\p{L}*|%) (?:на|от) $n$").find(t)?.let { m ->
+            val pr = m.groupValues[1].toDouble(); val b = m.groupValues[2].toDouble()
+            if (pr > 100) return "Скидка больше ста процентов, сэр."
+            val r = Math.round(b * (100 - pr)) / 100.0
+            return fmt(r) + ", экономия " + fmt(Math.round(b * pr) / 100.0)
+        }
+        Regex("^(?:увеличь|прибавь к) $n (?:на )?$n ?(?:процент\\p{L}*|%)$").find(t)?.let { m ->
+            return fmt(Math.round(m.groupValues[1].toDouble() * (100 + m.groupValues[2].toDouble())) / 100.0)
+        }
+        Regex("^(?:уменьши|убавь) $n на $n ?(?:процент\\p{L}*|%)$").find(t)?.let { m ->
+            return fmt(Math.round(m.groupValues[1].toDouble() * (100 - m.groupValues[2].toDouble())) / 100.0)
+        }
+        Regex("^(?:разложи|разложение) (?:число )?(\\d{1,12})(?: на (?:простые )?множители)?$").find(t)?.let { m ->
+            var k = m.groupValues[1].toLong(); if (k < 2) return null
+            val f = ArrayList<Long>(); var d = 2L
+            while (d * d <= k) { while (k % d == 0L) { f.add(d); k /= d }; d++ }
+            if (k > 1) f.add(k)
+            return if (f.size == 1) "${f[0]} простое." else f.joinToString(" на ")
+        }
         Regex("^$n в степени $n$").find(t)?.let { m ->
             val r = Math.pow(m.groupValues[1].toDouble(), m.groupValues[2].toDouble()); return fmt(r)
         }
