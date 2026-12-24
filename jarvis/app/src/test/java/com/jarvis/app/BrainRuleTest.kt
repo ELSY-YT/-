@@ -473,4 +473,118 @@ class BrainRuleTest {
         for (s in junk) { brain.rule(s); brain.split(s); brain.resolveAsk("таймер на", s); brain.fallback(s) }
         brain.mem = null
     }
+
+    // ---------- 5.3: phone butler ----------
+    @Test fun notif_rules_53() {
+        eq("прочитай уведомления", "read_notifs"); eq("что нового", "read_notifs"); eq("очисти уведомления", "clear_notifs")
+        eq("что нового в телеграме", "read_notifs app=telegram"); eq("что в ватсапе", "read_notifs app=whatsapp")
+        eq("уведомления из телеграма", "read_notifs app=telegram"); eq("что пришло в вк", "read_notifs app=vk")
+        eq("что пишет Маша", "read_notifs who=маша"); eq("что написала мама", "read_notifs who=мама")
+        eq("есть что от Пети", "read_notifs who=пети"); eq("что пишет Маша в телеграме", "read_notifs who=маша;app=telegram")
+        eq("прочитай последние 5 уведомлений", "read_notifs n=5"); eq("прочитай все уведомления", "read_notifs n=10")
+        assertNull(r("что пишет в новостях")?.takeIf { it.startsWith("read_notifs") })
+        assertTrue(Brain.nameMatch("маше", "Маша")); assertTrue(Brain.nameMatch("пети", "Петя Иванов")); assertTrue(Brain.nameMatch("маша", "Masha K"))
+        assertTrue(!Brain.nameMatch("маша", "Петя")); assertTrue(!Brain.nameMatch("", "Петя"))
+        assertEquals("Telegram (3): Маша: привет, ты где; Петя: ок. WhatsApp: Мама: позвони.", Brain.notifSay(listOf(
+            Triple("Telegram", "Маша", "привет"), Triple("Telegram", "Маша", "ты где"), Triple("Telegram", "Петя", "ок"), Triple("WhatsApp", "Мама", "позвони"))))
+        assertEquals("telegram", Brain.appAlias("телеграме")); assertEquals("whatsapp", Brain.appAlias("вотсапе")); assertEquals("messages", Brain.appAlias("смс"))
+    }
+
+    @Test fun reply_rules_53() {
+        eq("ответь ей ок", "reply last|ок"); eq("ответь ему: буду через 5 минут", "reply last|буду через 5 минут")
+        eq("ответь Маше буду позже", "reply |Маше буду позже"); eq("ответь что я занят", "reply |я занят")
+        eq("ответь ей", "ask ответь ей|Что ответить?"); eq("ответь", "ask ответь|Что ответить?")
+        assertNull(r("ответь на вопрос как дела")?.takeIf { it.startsWith("reply") }); assertNull(r("ответь мне честно")?.takeIf { it.startsWith("reply") })
+        assertEquals(Step("reply", "last|да, буду"), brain.resolveAsk("ответь ей", "да, буду"))
+        assertEquals(listOf("ответь ей: да, буду и возьму торт"), brain.split("ответь ей: да, буду и возьму торт"))
+        val boom: (String, String) -> String = { _, _ -> error("no model") }
+        assertEquals(listOf(Step("reply", "last|да, буду и возьму торт")), brain.think("ответь ей: да, буду и возьму торт", boom).steps)
+    }
+
+    @Test fun calendar_rules_53() {
+        eq("что у меня сегодня", "cal 0"); eq("что у меня завтра", "cal 1"); eq("какие планы на завтра", "cal 1"); eq("какие у меня встречи", "cal 0")
+        eq("что в календаре на послезавтра", "cal 2"); eq("расписание на сегодня", "cal 0"); eq("мои планы на завтра", "cal 1")
+        eq("добавь встречу завтра в 15 с Петей", "cal_add at+1:15:00|Встреча с Петей")
+        eq("добавь встречу с Петей завтра в 15", "cal_add at+1:15:00|Встреча с Петей")
+        eq("запланируй ужин с мамой в 19", "cal_add at:19:00|Ужин с мамой")
+        eq("добавь в календарь стоматолог послезавтра в 10 утра", "cal_add at+2:10:00|Стоматолог")
+        eq("добавь встречу", "ask добавь встречу|Когда и с кем? Например: завтра в 15 с Петей.")
+        eq("добавь встречу с Петей", "ask добавь встречу с Петей|На когда? Например: завтра в 15.")
+        assertEquals(Step("cal_add", "at+1:15:00|Встреча с Петей"), brain.resolveAsk("добавь встречу с Петей", "завтра в 15"))
+        assertTrue(r("добавь ндс к 1000")!!.startsWith("say НДС")); eq("запиши заметку купить хлеб", "note купить хлеб")
+    }
+
+    @Test fun alarms_53() {
+        eq("разбуди меня через 8 часов", "alarm in:28800"); eq("будильник через 30 минут", "alarm in:1800"); eq("поставь будильник через полтора часа", "alarm in:5400")
+        eq("какие будильники", "alarm_q"); eq("на сколько стоит будильник", "alarm_q"); eq("во сколько будильник", "alarm_q"); eq("какой будильник стоит", "alarm_q")
+        eq("отмени будильник", "alarm_off next"); eq("выключи будильник", "alarm_off next"); eq("отмени все будильники", "alarm_off all")
+        eq("будильник на 7:30", "alarm 07:30"); eq("покажи будильники", "clock alarms"); eq("будильник", "clock alarms")
+    }
+
+    @Test fun calls_53() {
+        eq("кто звонил", "calls list"); eq("кто мне звонил", "calls list"); eq("пропущенные", "calls list"); eq("последние звонки", "calls list")
+        eq("перезвони", "calls redial"); eq("перезвони последнему", "calls redial"); eq("перезвони ему", "calls redial"); eq("набери последний номер", "calls redial")
+        eq("перезвони маме", "dial маме"); eq("позвони маме по громкой", "dial маме|speaker"); eq("позвони Саше на громкой связи", "dial Саше|speaker")
+        eq("позвони маме", "dial маме"); eq("позвони", "ask позвони|Кому позвонить?")
+    }
+
+    @Test fun settings_53() {
+        eq("режим полета", "settings airplane"); eq("включи режим полёта", "settings airplane"); eq("авиарежим", "settings airplane")
+        eq("включи темную тему", "settings dark"); eq("тёмная тема", "settings dark"); eq("режим экономии", "settings saver")
+        eq("включи режим экономии батареи", "settings saver"); eq("энергосбережение", "settings saver")
+        eq("выключи автоповорот", "rotate off"); eq("включи автоповорот", "rotate on"); eq("автоповорот", "rotate toggle"); eq("включи поворот экрана", "rotate on")
+        eq("мобильный интернет", "settings internet"); eq("включи nfc", "settings nfc"); eq("включи блютуз", "settings bluetooth"); eq("включи вайфай", "settings wifi")
+        eq("быстрые настройки", "screen quick"); eq("раздели экран", "screen split"); eq("заблокируй экран", "screen lock"); eq("сделай скриншот", "screen screenshot")
+        eq("назад", "screen back"); eq("домой", "screen home"); eq("недавние", "screen recents")
+    }
+
+    @Test fun convert_53() {
+        eq("сколько дюймов в 30 см", "say 30 сантиметров — это 11,81 дюйма.")
+        eq("20 градусов по фаренгейту", "say 20 градусов Фаренгейта — это -6,67 градуса Цельсия.")
+        eq("100 км/ч в м/с", "say 100 километров в час — это 27,78 метра в секунду.")
+        eq("переведи 100 километров в час в мили в час", "say 100 километров в час — это 62,14 мили в час.")
+        eq("2 гектара в сотки", "say 2 гектара — это 200 соток.")
+        eq("50 квадратных метров в квадратные футы", "say 50 квадратных метров — это 538,2 квадратных фута.")
+        eq("сколько мегабайт в гигабайте", "say 1 гигабайт — это 1024 мегабайта.")
+        eq("сколько метров в километре", "say 1 километр — это 1000 метров.")
+        eq("переведи 2,5 гб в мб", "say 2,5 гигабайта — это 2560 мегабайт.")
+        eq("10 узлов в км/ч", "say 10 узлов — это 18,52 километра в час.")
+        eq("30 градусов цельсия в фаренгейты", "say 30 градусов Цельсия — это 86 градусов Фаренгейта.")
+        eq("100 градусов по фаренгейту в цельсиях", "say 100 градусов Фаренгейта — это 37,78 градуса Цельсия.")
+        eq("переведи 10 км в мили", "say 10 километров — это 6,21 мили.")
+        assertNull(brain.convert("100 км в кг"))
+    }
+
+    @Test fun stopwatch_clip_53() {
+        eq("круг", "stopwatch lap"); eq("отметь круг", "stopwatch lap"); eq("запусти секундомер", "stopwatch start")
+        eq("скопируй привет, буду в 8", "clip_set привет, буду в 8"); eq("продиктуй и скопируй Купить хлеб и молоко", "clip_set Купить хлеб и молоко")
+        eq("скопируй в буфер обмена name@mail.ru", "clip_set name@mail.ru"); assertNull(r("скопируй это")?.takeIf { it.startsWith("clip_set") })
+        eq("прочитай буфер обмена", "clip read"); eq("что в буфере", "clip read"); eq("посчитай слова в буфере", "clip words"); eq("сколько символов в буфере", "clip words")
+        assertEquals(listOf("скопируй привет, буду в 8 и возьму торт"), brain.split("скопируй привет, буду в 8 и возьму торт"))
+        assertEquals("3 слова, 18 символов, без пробелов 16.", Brain.textStats("Привет, как-то так"))
+        assertEquals("1 слово, 3 символа, без пробелов 3.", Brain.textStats("Да!"))
+        assertEquals(listOf("таймер на 5 минут", "включи фонарик"), brain.split("таймер на 5 минут и включи фонарик"))
+    }
+
+    @Test fun trace_ring_53() {
+        val f = File(dir, "trace.txt"); Trace.load(f); Trace.clear()
+        for (i in 1..250) Trace.add("heard", "фраза $i")
+        assertEquals(200, Trace.lines().size); assertTrue(Trace.lines().last().endsWith("heard фраза 250")); assertTrue(Trace.lines().first().endsWith("фраза 51"))
+        Trace.flush(); Trace.clear(); assertEquals(0, Trace.lines().size)
+        Trace.load(f); assertEquals(200, Trace.lines().size)
+        Trace.add("x", "a\nb".repeat(400)); assertTrue(Trace.lines().last().length < 330)
+    }
+
+    @Test fun plan_src_53() {
+        val boom: (String, String) -> String = { _, _ -> error("no model") }
+        assertEquals(listOf("rule:timer", "rule:flashlight"), brain.think("таймер на 5 минут и включи фонарик", boom).src)
+        assertEquals(listOf("model:open_app"), brain.think("покажи мне что-нибудь интересное", { _, _ -> """{"steps":[{"a":"open_app","v":"YouTube"}],"say":""}""" }).src)
+    }
+
+    @Test fun never_throws_53() {
+        val junk = listOf("ответь", "ответь ей ", "что пишет", "что пишет в", "что нового в", "добавь встречу завтра", "добавь в календарь",
+            "запланируй", "разбуди меня через", "разбуди меня через сто лет", "перезвони", "позвони по громкой", "скопируй", "скопируй ",
+            "круг круг", "сколько в", "сколько мегабайт в", "км ч", "100 км ч в", "автоповорот вкл выкл", "что у меня", "прочитай 99 уведомлений")
+        for (s in junk) { brain.rule(s); brain.split(s); brain.resolveAsk("ответь ей", s); brain.convert(s) }
+    }
 }

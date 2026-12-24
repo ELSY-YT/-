@@ -31,15 +31,21 @@ class JarvisAccess : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
-    fun global(what: String): Boolean = performGlobalAction(when (what) {
-        "back" -> GLOBAL_ACTION_BACK
-        "home" -> GLOBAL_ACTION_HOME
-        "recents" -> GLOBAL_ACTION_RECENTS
-        "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
-        "lock" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_LOCK_SCREEN else return false
-        "screenshot" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_TAKE_SCREENSHOT else return false
-        else -> return false
-    })
+    fun global(what: String): Boolean {
+        val a = when (what) {
+            "back" -> GLOBAL_ACTION_BACK
+            "home" -> GLOBAL_ACTION_HOME
+            "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            "quick" -> GLOBAL_ACTION_QUICK_SETTINGS
+            "power" -> GLOBAL_ACTION_POWER_DIALOG
+            "split" -> GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
+            "lock" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_LOCK_SCREEN else return false
+            "screenshot" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_TAKE_SCREENSHOT else return false
+            else -> return false
+        }
+        return performGlobalAction(a)
+    }
 
     private fun roots(): List<AccessibilityNodeInfo> {
         val list = windows.mapNotNull { it.root }.toMutableList()

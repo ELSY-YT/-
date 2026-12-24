@@ -28,6 +28,8 @@ class MainActivity : Activity() {
         private const val PICK_MODEL = 2
         private const val REQ_MIC = 10
         const val EXTRA_LISTEN = "listen"
+        const val EXTRA_PERM = "perm"                           // a command needs a runtime permission: ask it here
+        private const val REQ_RUNTIME = 20
         const val ACTION_LISTEN = "com.jarvis.app.LISTEN"       // widget and the «Спросить голосом» shortcut
         const val ACTION_COMMANDS = "com.jarvis.app.COMMANDS"   // the «Команды» shortcut
     }
@@ -86,6 +88,12 @@ class MainActivity : Activity() {
 
     /** Tile, widget, shortcut, headset button or "assist" gesture: start listening right away. */
     private fun handleIntent(i: Intent?) {
+        i?.getStringExtra(EXTRA_PERM)?.let { p ->
+            i.removeExtra(EXTRA_PERM)
+            if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) Jarvis.afterPerm(true)
+            else requestPermissions(arrayOf(p), REQ_RUNTIME)
+            return
+        }
         if (i?.action == ACTION_COMMANDS) { if (pageReady) event("tab", "t" to "cmd") else tabWhenReady = "cmd"; return }
         val wantListen = i?.getBooleanExtra(EXTRA_LISTEN, false) == true || i?.action == ACTION_LISTEN ||
             i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND
@@ -165,6 +173,7 @@ class MainActivity : Activity() {
             }
             val miss = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
             // the recognizer showed words on the way but gave no final text: take them
+            Trace.add("asr", "ошибка $error, частично: «$lastPartial»")
             if (miss && lastPartial.isNotBlank()) { val p = lastPartial; lastPartial = ""; voiceAt = android.os.SystemClock.elapsedRealtime(); Jarvis.handle(p); startFollowPoll(); return }
             if (miss && mode == 2) { event("hint", "text" to "Нажми и говори"); return }   // no follow-up came: just stop quietly
             if (miss && mode == 0) {
@@ -202,6 +211,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RUNTIME) Jarvis.afterPerm(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
         if (requestCode == REQ_MIC && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this) else listen()
         } else if (requestCode == REQ_MIC) {
@@ -248,6 +258,19 @@ class MainActivity : Activity() {
             .put("write", Settings.System.canWrite(this))
             .put("listen", NotifService.enabled(this))
             .put("notif", Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS))
+            .put("calendar", has(Manifest.permission.READ_CALENDAR))
+            .put("calls", has(Manifest.permission.READ_CALL_LOG))
+    }
+
+    /** The log with a header: app and Android version, phone, model, memory. */
+    private fun traceText(): String {
+        val pi = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        @Suppress("DEPRECATION") val vc = pi?.versionCode ?: 0
+        val mi = android.app.ActivityManager.MemoryInfo().also { (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }
+        val head = "Джарвис ${pi?.versionName} ($vc), Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}, " +
+            "RAM ${mi.totalMem / 1048576} МБ (свободно ${mi.availMem / 1048576}), мозг: ${Jarvis.prefs.backend} ${Jarvis.prefs.localModel.substringAfterLast('/')}, " +
+            "потоки ${Jarvis.prefs.threads}, ctx ${Jarvis.prefs.nCtx}, Руки ${if (JarvisAccess.enabled) "вкл" else "выкл"}"
+        return head + "\n" + Trace.text().ifEmpty { "(журнал пуст)" }
     }
 
     inner class Bridge {
@@ -284,6 +307,16 @@ class MainActivity : Activity() {
             return arr.toString()
         }
 
+        // 5.3: the debug log (Settings → «Журнал»)
+        @JavascriptInterface fun trace(): String = traceText()
+        @JavascriptInterface fun clearTrace() { Trace.clear(); Thread { Trace.flush() }.start() }
+        @JavascriptInterface fun shareTrace() = runOnUiThread {
+            runCatching {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Джарвис: журнал").putExtra(Intent.EXTRA_TEXT, traceText()), "Отправить лог"))
+            }
+        }
+
         @JavascriptInterface fun prefs(): String = Jarvis.prefs.toJson().toString()
         @JavascriptInterface fun setPref(key: String, value: String) {
             Jarvis.prefs.set(key, value)
@@ -316,6 +349,8 @@ class MainActivity : Activity() {
                 "mic" -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
                 "contacts" -> requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 11)
                 "notif" -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
+                "calendar" -> requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 13)
+                "calls" -> requestPermissions(arrayOf(Manifest.permission.READ_CALL_LOG), 14)
                 "listen" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 "dnd" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                 "write" -> startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))

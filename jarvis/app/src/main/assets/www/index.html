@@ -213,6 +213,13 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
       </div>
 
       <div class="card">
+        <h3>Журнал (для отладки)</h3>
+        <div class="dim">Последние 200 событий: что услышано, как понято (правило или модель, сколько думала модель), что сделано и ошибки. Хранится только в телефоне; в нём есть тексты команд и ответов.</div>
+        <div class="row" style="margin-top:8px"><button class="btn s" id="trShow">Показать</button><button class="btn p s" onclick="J.shareTrace()">📤 Отправить лог</button><button class="btn r s" id="trClear">Очистить</button></div>
+        <pre id="trace" class="mono" style="display:none;white-space:pre-wrap;word-break:break-word;font-size:11px;max-height:50vh;overflow:auto;color:var(--dim);margin:8px 0 0"></pre>
+      </div>
+
+      <div class="card">
         <h3>Быстрый вызов</h3>
         <div class="dim">Плитка: опусти шторку → ✏️ изменить плитки → перетащи плитку «Джарвис». Виджет: долго нажми на пустое место рабочего стола → Виджеты → «Джарвис». Ярлыки: долго нажми на иконку Джарвиса → «Спросить голосом» или «Команды». Всё это сразу включает микрофон. Ещё можно долго нажать кнопку на гарнитуре.</div>
       </div>
@@ -383,7 +390,9 @@ function renderPerms() {
     ['access', 'Руки (Спец. возможности)', 'нажимать, листать, режим «сам»'],
     ['mic', 'Микрофон', 'голосовые команды'],
     ['contacts', 'Контакты', '«позвони маме»'],
-    ['listen', 'Доступ к уведомлениям', 'читать уведомления вслух'],
+    ['calendar', 'Календарь', '«что у меня завтра» (спрошу при первой команде)'],
+    ['calls', 'Журнал звонков', '«кто звонил», «перезвони последнему»'],
+    ['listen', 'Доступ к уведомлениям', '«что пишет Маша», «ответь ей ок»'],
     ['dnd', 'Режим «Не беспокоить»', 'тишина, режим сна'],
     ['write', 'Системные настройки', 'яркость'],
     ['notif', 'Уведомления', 'кнопка «Стоп» в шторке'],
@@ -438,6 +447,10 @@ $('#routineChip').onclick = () => { J.setPref('routines', String(!$('#routineChi
 $('#dimChip').onclick = () => { J.setPref('nightDim', String(!$('#dimChip').classList.contains('on'))); renderSettings(); };
 $('#followChip').onclick = () => { J.setPref('followUp', String(!$('#followChip').classList.contains('on'))); renderSettings(); };
 
+// ---------- debug log ----------
+$('#trShow').onclick = () => { const p = $('#trace'); if (p.style.display === 'none') { p.textContent = J.trace(); p.style.display = ''; p.scrollTop = p.scrollHeight; $('#trShow').textContent = 'Скрыть'; } else { p.style.display = 'none'; $('#trShow').textContent = 'Показать'; } };
+$('#trClear').onclick = () => { if (confirm('Очистить журнал?')) { J.clearTrace(); $('#trace').textContent = ''; } };
+
 // ---------- voice ----------
 function renderVoice(p) {
   $('#sirChip').classList.toggle('on', p.sir);
@@ -459,7 +472,7 @@ $('#ttsEngine').onchange = e => { J.setPref('ttsEngine', e.target.value); setTim
 // first launch: no model yet
 (function () {
   const m = JSON.parse(J.models()), p = JSON.parse(J.prefs());
-  add('j', 'Джарвис на связи, к вашим услугам. Нажми на круг и скажи, что сделать: «включи фонарик», «будильник на 7:30», «напиши Маше в телеграм привет», «маршрут до вокзала», «запомни, что ключи в ящике». Начни со слова «сам», и я попробую сделать задачу прямо на экране.');
+  add('j', 'Джарвис на связи, к вашим услугам. Нажми на круг и скажи, что сделать: «включи фонарик», «будильник на 7:30», «напиши Маше в телеграм привет», «маршрут до вокзала», «что пишет Маша», «что у меня завтра», «кто звонил». Начни со слова «сам», и я попробую сделать задачу прямо на экране.');
   if (p.backend === 'local' && !m.current) add('e', 'Сначала скачай модель: Настройки → Мозг → «Умнее: 1.5b».');
 })();
 </script>

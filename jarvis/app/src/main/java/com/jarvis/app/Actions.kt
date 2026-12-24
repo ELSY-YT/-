@@ -40,6 +40,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var mem: MemStore? = null
     /** Set by Jarvis: Settings → «Ночью убавлять яркость». */
     var nightDim: () -> Boolean = { false }
+    /** A step waiting for a runtime permission: Jarvis runs it again once the user allows it (MainActivity asks). */
+    @Volatile var permStep: Step? = null
     @Volatile private var lastAccessHint = 0L
     @Volatile private var exactHinted = false
 
@@ -99,7 +101,18 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "time" -> (if (s.v == "date") date() else time()).also(say)
         "note" -> note(s.v)
         "read_notes" -> readNotes().also(say)
-        "read_notifs" -> NotifService.read(ctx).also(say)
+        "read_notifs" -> NotifService.read(ctx, s.v).also(say)
+        "reply" -> reply(s.v)
+        "reply_send" -> NotifService.reply(ctx, s.v).also(say)
+        "cal" -> calendar(s.v)
+        "cal_add" -> calAdd(s.v)
+        "alarm_q" -> alarmQ().also(say)
+        "alarm_off" -> alarmOff(s.v)
+        "alarm_off_do" -> alarmOffDo(s.v)
+        "calls" -> calls(s.v)
+        "rotate" -> rotate(s.v)
+        "clip_set" -> clipSet(s.v)
+        "clip" -> clip(s.v).also(say)
         "clear_notifs" -> NotifService.clear().also(say)
         "screen" -> JarvisAccess.instance?.let { if (it.global(s.v)) "ок" else "не получилось" } ?: needAccess()
         "tap" -> JarvisAccess.instance?.let { if (it.tapText(s.v)) "нажал «${s.v}»" else "не нашёл «${s.v}» на экране" } ?: needAccess()
@@ -285,6 +298,15 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     // ---------- clock ----------
 
     private fun alarm(v: String): String {
+        if (v.startsWith("in:")) {
+            // «разбуди меня через 8 часов»
+            val secs = v.removePrefix("in:").toLongOrNull()?.coerceIn(60, 86400) ?: return "не понял время"
+            val c = java.util.Calendar.getInstance().apply { timeInMillis = System.currentTimeMillis() + secs * 1000 }
+            val hhmm = "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+            val r = alarm(hhmm)
+            if (r.startsWith("будильник")) say("Будильник на $hhmm, через ${Brain.dur(secs / 60 * 60, true)}.")
+            return r
+        }
         val m = Regex("(\\d{1,2}):(\\d{2})").find(v) ?: return "не понял время"
         val h = m.groupValues[1].toInt().coerceIn(0, 23); val mi = m.groupValues[2].toInt().coerceIn(0, 59)
         val ok = start(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
@@ -325,15 +347,22 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
 
     private val swFile = File(ctx.filesDir, "stopwatch.txt")
 
-    /** start | stop | reset | elapsed | show. The start time is kept in a file, so it survives the app being closed. */
+    /** start | stop | reset | elapsed | show | lap. Start time, last lap and lap count are kept in a file, so they survive the app being closed. */
     private fun stopwatch(v: String): String {
-        val began = runCatching { swFile.readText().trim().toLong() }.getOrNull()
+        val l = runCatching { swFile.readLines() }.getOrDefault(emptyList())
+        val began = l.getOrNull(0)?.trim()?.toLongOrNull()
         val now = System.currentTimeMillis()
+        val laps = l.getOrNull(2)?.trim()?.toIntOrNull() ?: 0
         return when {
             v == "start" || (v == "show" && began == null) -> { swFile.writeText(now.toString()); if (began != null) "Секундомер запущен заново." else "Секундомер запущен." }
             began == null -> "Секундомер не запущен."
-            v == "stop" -> { swFile.delete(); "Секундомер остановлен: " + Brain.dur((now - began) / 1000) + "." }
+            v == "stop" -> { swFile.delete(); "Секундомер остановлен: " + Brain.dur((now - began) / 1000) + (if (laps > 0) ", кругов $laps." else ".") }
             v == "reset" -> { swFile.delete(); "Секундомер сброшен." }
+            v == "lap" -> {
+                val last = l.getOrNull(1)?.trim()?.toLongOrNull() ?: began
+                swFile.writeText("$began\n$now\n${laps + 1}")
+                "Круг ${laps + 1}: " + Brain.dur((now - last) / 1000) + ", всего " + Brain.dur((now - began) / 1000) + "."
+            }
             else -> "На секундомере " + Brain.dur((now - began) / 1000) + "."
         }
     }
@@ -351,6 +380,21 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     }
 
     private fun settings(v: String): String {
+        // 5.3: pages Android lets an app open but not switch by itself
+        val extra = when (v) {
+            "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS to "Открыл режим полёта: Android не даёт приложениям включать его самим."
+            "dark" -> "android.settings.DARK_THEME_SETTINGS" to "Открыл настройки тёмной темы."
+            "saver" -> Settings.ACTION_BATTERY_SAVER_SETTINGS to "Открыл режим энергосбережения."
+            "internet" -> (if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS) to ""
+            "nfc" -> (if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_NFC else Settings.ACTION_NFC_SETTINGS) to ""
+            else -> null
+        }
+        if (extra != null) {
+            if (start(Intent(extra.first)) || (v == "dark" && start(Intent(Settings.ACTION_DISPLAY_SETTINGS))) || start(Intent(Settings.ACTION_SETTINGS))) {
+                if (extra.second.isNotEmpty()) say(extra.second); return "открыл настройки $v"
+            }
+            return warn("Настройки не открываются.")
+        }
         val action = when (v) {
             "wifi" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
             "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
@@ -400,7 +444,9 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         }
     }
 
-    private fun dial(who: String): String {
+    private fun dial(v: String): String {
+        val speaker = v.endsWith("|speaker")
+        val who = v.removeSuffix("|speaker").trim()
         val num = phoneOf(who)
         if (num == null) {
             // «позвони Сашу Петрову» with a typo or a recognizer slip → «Ближе всего Саша Петров — позвонить?»
@@ -410,11 +456,12 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
                 .mapNotNull { Fuzzy.best(it, book.map { c -> c.first }, 0.6) }.maxByOrNull { it.second }
             if (hit != null) {
                 val q = "Не нашёл «$who» в контактах. Ближе всего «${hit.first}» — позвонить?"
-                onSuggest?.invoke(Step("dial", hit.first), q) ?: say(q)
+                onSuggest?.invoke(Step("dial", hit.first + if (speaker) "|speaker" else ""), q) ?: say(q)
                 return "спросил: ${hit.first}?"
             }
         }
         start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + (num ?: ""))))
+        if (num != null && speaker) { say("Нажмите вызов, громкую связь включу сам."); speakerLater() }
         if (num != null) return "набор открыт, нажми вызов"
         return if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
             warn("Открыл набор номера. Чтобы звонить по имени, дайте доступ к контактам: Настройки Джарвиса → Разрешения.")
@@ -609,6 +656,206 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     private fun torchQuiet() {
         val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
         cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }?.let { cm.setTorchMode(it, false) }
+    }
+
+    // ---------- 5.3: runtime permissions, asked the first time a command needs one ----------
+
+    private val askedFile = File(ctx.filesDir, "perms_asked.txt")
+    private fun has(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    /** Says why, opens the Jarvis window that asks, and keeps the step to run once allowed. false = already asked once (the caller falls back). */
+    private fun askPerm(p: String, why: String, step: Step): Boolean {
+        val asked = runCatching { askedFile.readLines() }.getOrDefault(emptyList())
+        if (p in asked) return false
+        runCatching { askedFile.appendText(p + "\n") }
+        permStep = step
+        say(why)
+        start(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_PERM, p).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        return true
+    }
+
+    private fun dayLabel(t: Long): String {
+        val d = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(),
+            java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+        return when (d) { 0L -> "сегодня"; 1L -> "завтра"; 2L -> "послезавтра"; -1L -> "вчера"; else -> SimpleDateFormat("d MMMM", Locale("ru")).format(Date(t)) }
+    }
+
+    private fun whenSay(t: Long) = dayLabel(t) + " в " + hm(t)
+
+    // ---------- 5.3: notifications by voice ----------
+
+    /** «ответь ей ок»: reads the answer back and waits for «да». Never sends by itself. */
+    private fun reply(v: String): String {
+        if (!NotifService.enabled(ctx)) return NotifService.read(ctx).also(say)
+        val (it, text, _) = NotifService.findReply(v.substringBefore('|') == "last", v.substringAfter('|').trim())
+            ?: return warn("Нет уведомлений, на которые можно ответить из шторки.")
+        if (text.isBlank()) return warn("Не понял, что ответить.")
+        val q = "Ответить «${it.title.ifBlank { it.app }}» в ${it.app}: «$text»? Скажите «да»."
+        onSuggest?.invoke(Step("reply_send", it.key + "|" + text), q) ?: say(q)
+        return "спросил: ответ ${it.app}"
+    }
+
+    // ---------- 5.3: calendar ----------
+
+    /** «что у меня завтра»: the day's events, if the user allowed reading the calendar. */
+    private fun calendar(v: String): String {
+        val d = (v.toIntOrNull() ?: 0).coerceIn(0, 7)
+        val c = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.DAY_OF_YEAR, d)
+        }
+        val from = c.timeInMillis; c.add(java.util.Calendar.DAY_OF_YEAR, 1); val to = c.timeInMillis
+        val label = when (d) { 0 -> "Сегодня"; 1 -> "Завтра"; 2 -> "Послезавтра"; else -> "В этот день" }
+        if (!has(android.Manifest.permission.READ_CALENDAR)) {
+            if (askPerm(android.Manifest.permission.READ_CALENDAR, "Чтобы прочитать ваши планы, мне нужен доступ к календарю. Разрешите его в окне Джарвиса.", Step("cal", v))) return "спросил доступ к календарю"
+            start(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/$from")))
+            return warn("Доступа к календарю нет, открыл календарь. Доступ можно дать в настройках Джарвиса, раздел Разрешения.")
+        }
+        val b = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+        android.content.ContentUris.appendId(b, from); android.content.ContentUris.appendId(b, to)
+        val day = java.time.LocalDate.now().plusDays(d.toLong())
+        val ev = ArrayList<String>()
+        runCatching {
+            ctx.contentResolver.query(b.build(), arrayOf(android.provider.CalendarContract.Instances.TITLE, android.provider.CalendarContract.Instances.BEGIN,
+                android.provider.CalendarContract.Instances.ALL_DAY), null, null, android.provider.CalendarContract.Instances.BEGIN + " ASC")?.use { cur ->
+                while (cur.moveToNext() && ev.size < 8) {
+                    val title = cur.getString(0)?.trim().orEmpty().ifEmpty { "без названия" }
+                    val begin = cur.getLong(1)
+                    if (cur.getInt(2) == 1) {
+                        // all-day events are stored at UTC midnight
+                        if (java.time.Instant.ofEpochMilli(begin).atZone(java.time.ZoneOffset.UTC).toLocalDate() != day) continue
+                        ev.add("весь день: $title")
+                    } else ev.add("в ${hm(begin)} $title")
+                }
+            }
+        }
+        val r = if (ev.isEmpty()) "$label в календаре ничего нет."
+            else "$label ${ev.size} " + Brain.plural(ev.size.toLong(), "событие", "события", "событий") + ": " + ev.joinToString("; ") + "."
+        say(r); return r
+    }
+
+    /** «добавь встречу завтра в 15 с Петей»: the calendar app opens with it filled in; the user presses «Сохранить». */
+    private fun calAdd(v: String): String {
+        val title = v.substringAfter('|', "Событие").ifBlank { "Событие" }
+        val at = Brain.remindTime(v.substringBefore('|'), System.currentTimeMillis()) ?: return warn("Не понял время встречи.")
+        val i = Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+            .putExtra(android.provider.CalendarContract.Events.TITLE, title)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, at)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, at + 3600_000L)
+        if (!start(i)) return warn("Не нашёл приложение календаря.")
+        say("Открыл календарь: «$title», ${whenSay(at)}. Проверьте и нажмите «Сохранить».")
+        return "календарь: $title"
+    }
+
+    // ---------- 5.3: alarms ----------
+
+    private fun alarmQ(): String {
+        val a = nextAlarm() ?: return "Будильников не вижу. Скажите, например, «будильник на 7»."
+        return "Следующий будильник ${whenSay(a)}. Все будильники — скажите «покажи будильники»."
+    }
+
+    /** Turning an alarm off waits for «да»: a wrong guess could make the user oversleep. */
+    private fun alarmOff(mode: String): String {
+        val a = nextAlarm()
+        if (mode != "all" && a == null) {
+            val q = "Будильников не вижу. Открыть список будильников?"
+            onSuggest?.invoke(Step("clock", "alarms"), q) ?: say(q); return "спросил: открыть будильники"
+        }
+        val q = if (mode == "all") "Отключить все будильники? Скажите «да»." else "Отключить будильник ${whenSay(a!!)}? Скажите «да»."
+        onSuggest?.invoke(Step("alarm_off_do", mode), q) ?: say(q)
+        return "спросил: отключить будильник"
+    }
+
+    private fun alarmOffDo(mode: String): String {
+        val i = Intent(AlarmClock.ACTION_DISMISS_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE,
+            if (mode == "all") AlarmClock.ALARM_SEARCH_MODE_ALL else AlarmClock.ALARM_SEARCH_MODE_NEXT)
+        if (start(i)) { say("Передал часам. Если они спросят, подтвердите на экране."); return "будильник: отключение" }
+        start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+        return warn("Часы не умеют отключать будильник по команде. Открыл список будильников.")
+    }
+
+    // ---------- 5.3: calls ----------
+
+    /** «кто звонил» / «перезвони последнему»: the call log if allowed, else the dialer's own list. Calls are never placed by Jarvis: the dialer opens with the number. */
+    private fun calls(v: String): String {
+        if (!has(android.Manifest.permission.READ_CALL_LOG)) {
+            if (askPerm(android.Manifest.permission.READ_CALL_LOG, "Чтобы сказать, кто звонил, мне нужен доступ к журналу звонков. Разрешите его в окне Джарвиса.", Step("calls", v))) return "спросил доступ к звонкам"
+            start(Intent(Intent.ACTION_VIEW).setType(android.provider.CallLog.Calls.CONTENT_TYPE))
+            return warn("Доступа к журналу звонков нет, открыл список звонков.")
+        }
+        class C(val num: String, val name: String, val type: Int, val date: Long)
+        val list = ArrayList<C>()
+        runCatching {
+            ctx.contentResolver.query(android.provider.CallLog.Calls.CONTENT_URI, arrayOf(android.provider.CallLog.Calls.NUMBER,
+                android.provider.CallLog.Calls.CACHED_NAME, android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE),
+                null, null, android.provider.CallLog.Calls.DATE + " DESC")?.use { c ->
+                while (c.moveToNext() && list.size < 10) list.add(C(c.getString(0).orEmpty(), c.getString(1).orEmpty(), c.getInt(2), c.getLong(3)))
+            }
+        }
+        if (list.isEmpty()) return warn("Журнал звонков пуст.")
+        fun who(c: C) = c.name.ifBlank { c.num }.ifBlank { "скрытый номер" }
+        val out = android.provider.CallLog.Calls.OUTGOING_TYPE
+        if (v == "redial") {
+            val last = list.firstOrNull { it.type != out && it.num.isNotBlank() } ?: list.firstOrNull { it.num.isNotBlank() }
+                ?: return warn("Последний номер скрыт, перезвонить не получится.")
+            start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(last.num))))
+            say("Набираю ${who(last)}. Нажмите вызов."); return "перезвонить: ${who(last)}"
+        }
+        val missed = list.count { it.type == android.provider.CallLog.Calls.MISSED_TYPE && System.currentTimeMillis() - it.date < 86_400_000L }
+        val r = list.take(3).joinToString("; ") { c ->
+            val kind = when (c.type) {
+                android.provider.CallLog.Calls.MISSED_TYPE -> "пропущенный от"; android.provider.CallLog.Calls.INCOMING_TYPE -> "входящий от"
+                out -> "вы звонили"; android.provider.CallLog.Calls.REJECTED_TYPE -> "отклонённый от"; else -> "звонок"
+            }
+            "$kind ${who(c)} ${whenSay(c.date)}"
+        }.replaceFirstChar { it.uppercase() } + "." + (if (missed > 0) " Пропущенных за сутки: $missed. Скажите «перезвони последнему»." else "")
+        say(r); return r
+    }
+
+    /** «позвони маме по громкой»: once the call connects, the speaker goes on (the dialer's own button when «Руки» are on). */
+    private fun speakerLater() {
+        Thread {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            for (i in 0 until 90) {
+                SystemClock.sleep(1000)
+                if (am.mode != AudioManager.MODE_IN_CALL && am.mode != AudioManager.MODE_IN_COMMUNICATION) continue
+                SystemClock.sleep(1500)
+                @Suppress("DEPRECATION") if (am.isSpeakerphoneOn) return@Thread
+                val acc = JarvisAccess.instance
+                if (acc != null) { if (listOf("Динамик", "Громкая связь", "Громкоговоритель", "Speaker").any { acc.tapText(it) }) return@Thread }
+                @Suppress("DEPRECATION") runCatching { am.isSpeakerphoneOn = true }
+                return@Thread
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    // ---------- 5.3: auto-rotate, clipboard ----------
+
+    private fun rotate(v: String): String {
+        if (!Settings.System.canWrite(ctx)) {
+            start(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+            return warn("Чтобы менять автоповорот, разрешите Джарвису изменять системные настройки. Открыл этот экран.")
+        }
+        val cur = Settings.System.getInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+        val on = when (v) { "on" -> true; "off" -> false; else -> !cur }
+        Settings.System.putInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (on) 1 else 0)
+        return (if (on) "Автоповорот включён." else "Автоповорот выключен.").also(say)
+    }
+
+    private fun clipboard() = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+
+    private fun clipSet(text: String): String {
+        clipboard().setPrimaryClip(android.content.ClipData.newPlainText("Джарвис", text))
+        say("Скопировал: «${text.take(80)}».")
+        return "в буфере ${text.length} симв."
+    }
+
+    /** Android lets an app read the clipboard only while its window is on screen. */
+    private fun clip(v: String): String {
+        val t = runCatching { clipboard().primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString() }.getOrNull()
+            ?: return "Буфер пуст или недоступен: Android даёт прочитать его, только когда Джарвис открыт на экране."
+        if (t.isBlank()) return "Буфер обмена пуст."
+        return if (v == "words") Brain.textStats(t) else "В буфере: " + t.take(400) + if (t.length > 400) "… и ещё ${t.length - 400} символов." else ""
     }
 
     // ---------- notes ----------

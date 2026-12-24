@@ -26,7 +26,7 @@ data class UserCommand(val name: String, val triggers: List<String>, val steps: 
 }
 
 /** What the brain decided: steps to run, a short phrase to say, or a new command to confirm. */
-class Plan(val steps: List<Step>, val say: String, val newCommand: UserCommand? = null, val matched: String? = null)
+class Plan(val steps: List<Step>, val say: String, val newCommand: UserCommand? = null, val matched: String? = null, val src: List<String> = emptyList())
 
 /** User commands, saved as one JSON file. */
 class CommandStore(private val file: File) {
@@ -245,32 +245,37 @@ class Brain(private val store: CommandStore) {
         /** Instant commands by group, for «что ты умеешь» and the Commands screen. They work without the model. */
         val HELP: List<Pair<String, List<String>>> = listOf(
             "Время и будильники" to listOf("который час", "который час в Токио", "какое сегодня число", "таймер на 5 минут", "таймер на полчаса", "таймер на 1 час 30 минут",
-                "будильник на 7:30", "разбуди меня в 7 утра", "отмени таймер", "покажи таймеры", "покажи будильники"),
+                "будильник на 7:30", "разбуди меня в 7 утра", "разбуди меня через 8 часов", "какие будильники", "отмени будильник", "отмени таймер", "покажи таймеры", "покажи будильники"),
+            "Уведомления" to listOf("прочитай уведомления", "что пишет Маша", "что нового в телеграме", "прочитай 5 уведомлений", "ответь ей ок", "ответь Маше буду через 10 минут", "очисти уведомления"),
+            "Календарь" to listOf("что у меня сегодня", "какие планы на завтра", "добавь встречу завтра в 15 с Петей", "запланируй ужин в пятницу в 19"),
+            "Звонки" to listOf("кто звонил", "перезвони последнему", "позвони маме", "позвони маме по громкой"),
             "Звук и экран" to listOf("громкость 50", "громче / тише", "максимальная громкость", "выключи звук", "беззвучный режим",
                 "яркость 70", "ярче / темнее", "яркость на максимум", "включи фонарик", "включи не беспокоить"),
+            "Быстрые настройки" to listOf("включи вайфай", "включи блютуз", "режим полёта", "мобильный интернет", "тёмная тема", "режим экономии",
+                "выключи автоповорот", "быстрые настройки", "раздели экран", "настройки батареи"),
             "Музыка" to listOf("пауза", "играй", "следующий трек", "предыдущий трек", "включи музыку Queen", "включи песню Кино в спотифай"),
-            "Приложения и связь" to listOf("открой ютуб", "открой сайт example.com", "загугли рецепт блинов", "позвони маме",
-                "напиши Маше в телеграм привет", "напиши маме в ватсап буду в 8", "смс папе перезвоню", "настройки wifi", "настройки батареи"),
+            "Приложения и связь" to listOf("открой ютуб", "открой сайт example.com", "загугли рецепт блинов",
+                "напиши Маше в телеграм привет", "напиши маме в ватсап буду в 8", "смс папе перезвоню"),
             "Дорога и карты" to listOf("маршрут до Красной площади", "как доехать до вокзала", "покажи на карте парк Горького"),
             "Состояние телефона" to listOf("сколько заряда", "заряжается ли телефон", "сколько памяти свободно", "сколько оперативки занято",
                 "какой у меня Android", "какой wifi подключён"),
             "Моя память" to listOf("запомни, что ключи в ящике", "где ключи?", "что ты помнишь", "забудь про ключи"),
             "Утро и ночь" to listOf("доброе утро", "спокойной ночи"),
             "Цепочки" to listOf("таймер на 5 минут и включи фонарик", "громкость 50 и следующий трек", "открой ютуб, потом сделай громче"),
-            "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "скриншот", "заблокируй", "нажми Отправить", "введи привет"),
-            "Заметки и уведомления" to listOf("запиши заметку купить хлеб", "прочитай заметки", "прочитай уведомления", "очисти уведомления"),
+            "Кнопки телефона (нужны «Руки»)" to listOf("назад", "домой", "недавние", "шторка", "сделай скриншот", "заблокируй экран", "нажми Отправить", "введи привет"),
+            "Заметки и буфер обмена" to listOf("запиши заметку купить хлеб", "прочитай заметки", "скопируй текст привет, буду в 8", "прочитай буфер обмена", "посчитай слова в буфере"),
             "Счёт и случай" to listOf("сколько будет 12 умножить на 3", "сколько будет 20 процентов от 300", "подбрось монетку", "брось кубик",
                 "случайное число от 1 до 10", "выбери между чаем и кофе", "ндс с 1200", "чаевые 10 процентов с 2500", "раздели 3000 на 4", "сколько мне лет, если я родился 5 мая 1990", "сколько дней прошло с 1 января"),
             "Напоминания" to listOf("напомни через 10 минут выключить плиту", "напомни в 18:30 позвонить маме", "напомни завтра в 9 купить хлеб",
                 "покажи напоминания", "отмени напоминания"),
-            "Секундомер, единицы, даты" to listOf("запусти секундомер", "сколько прошло", "стоп секундомер", "переведи 10 км в мили",
-                "сколько фунтов в 5 кг", "30 градусов цельсия в фаренгейты", "100 футов в метры", "сколько минут в 2 часах", "3 литра в галлоны",
-                "сколько дней до 31 декабря", "сколько дней до нового года"),
+            "Секундомер и даты" to listOf("запусти секундомер", "круг", "сколько прошло", "стоп секундомер", "сколько дней до 31 декабря", "сколько дней до нового года"),
+            "Единицы" to listOf("переведи 10 км в мили", "сколько дюймов в 30 см", "сколько фунтов в 5 кг", "20 градусов по Фаренгейту", "100 км/ч в м/с",
+                "2 гектара в сотки", "50 квадратных метров в квадратные футы", "сколько мегабайт в гигабайте", "3 литра в галлоны", "сколько минут в 2 часах"),
             "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь", "поставь таймер (спрошу, на сколько)"),
             "Разведка (нужен интернет)" to listOf("whois example.com", "проверь почту name@mail.ru", "поддомены example.com"),
         )
 
-        const val HELP_SAY = "Без модели я умею: время, таймеры, будильники и напоминания, звук, яркость, фонарик, музыку, маршруты, звонки и сообщения, заметки и свою память, состояние телефона, утренний и вечерний обзор, калькулятор. Можно две команды через «и». Полный список на экране."
+        const val HELP_SAY = "Без модели я умею: время, таймеры, будильники и напоминания, уведомления и ответы на них, календарь, звонки, звук, яркость и быстрые настройки, музыку, маршруты, сообщения, заметки, свою память, буфер обмена, единицы и калькулятор. Можно две команды через «и». Полный список на экране."
 
         fun plural(n: Long, one: String, few: String, many: String): String {
             val a = Math.abs(n) % 100; val b = a % 10
@@ -320,6 +325,53 @@ class Brain(private val store: CommandStore) {
             if (n == 0L) return if (ny) "Новый год сегодня." else "$label — это сегодня."
             val left = if (plural(n, "1", "2", "5") == "1") "остался" else "осталось"
             return "До $label $left $n " + plural(n, "день", "дня", "дней") + "."
+        }
+
+        // ---------- 5.3: notifications and text helpers (plain Kotlin, tested on the JVM) ----------
+        /** An app word from speech -> a key; APP_LAT lists what the app's label looks like in Latin. */
+        fun appAlias(w0: String): String { val w = w0.lowercase().replace('ё', 'е'); return when {
+            w.startsWith("тел") || w == "тг" || w == "telegram" -> "telegram"
+            w.startsWith("ват") || w.startsWith("вот") || w.startsWith("вац") || w == "whatsapp" -> "whatsapp"
+            w == "вк" || w.startsWith("вконт") || w.startsWith("контакт") -> "vk"
+            w.startsWith("почт") || w == "gmail" || w.startsWith("джимейл") -> "mail"
+            w.startsWith("инст") -> "instagram"
+            w.startsWith("диск") || w == "discord" -> "discord"
+            w.startsWith("ютуб") || w == "youtube" -> "youtube"
+            w.startsWith("вайбер") || w == "viber" -> "viber"
+            else -> "messages" } }
+        val APP_LAT = mapOf("telegram" to listOf("telegram", "teleg", "nekogram", "challegram"), "whatsapp" to listOf("whatsapp"),
+            "vk" to listOf("vk", "vkontakte"), "mail" to listOf("mail", "pochta", "outlook"), "instagram" to listOf("instagram"),
+            "discord" to listOf("discord"), "youtube" to listOf("youtube"), "viber" to listOf("viber"),
+            "messages" to listOf("messages", "soobscheniya", "sms", "mms", "message"))
+
+        /** «маше», «Маши», «мамы» vs a sender «Маша» / «Мама» / «Masha»: the first letters decide, as for contacts. */
+        fun nameMatch(who0: String, name0: String): Boolean {
+            val w = who0.lowercase().replace('ё', 'е').trim(); val name = name0.lowercase().replace('ё', 'е')
+            if (w.length < 2 || name.isBlank()) return false
+            if (name.contains(w)) return true
+            val stem = if (w.length > 4) w.dropLast(1) else w
+            val k = stem.take(maxOf(3, stem.length - 1)); val kl = Fuzzy.latin(k)
+            return name.split(Regex("[^\\p{L}\\p{N}]+")).any { it.startsWith(k) || (kl.length >= 3 && Fuzzy.latin(it).startsWith(kl)) }
+        }
+
+        /** Notifications (app, sender, text), newest first -> one phrase grouped by app, then by sender. */
+        fun notifSay(items: List<Triple<String, String, String>>): String {
+            val groups = LinkedHashMap<String, MutableList<Triple<String, String, String>>>()
+            for (i in items) groups.getOrPut(i.first) { ArrayList() }.add(i)
+            return groups.entries.joinToString(". ") { (app, l) ->
+                val by = LinkedHashMap<String, MutableList<String>>()
+                for (i in l) by.getOrPut(i.second) { ArrayList() }.add(i.third)
+                app + (if (l.size > 1) " (${l.size})" else "") + ": " + by.entries.joinToString("; ") { (who, tx) ->
+                    listOf(who, tx.filter { it.isNotBlank() }.distinct().take(3).joinToString(", ")).filter { it.isNotBlank() }.joinToString(": ")
+                }
+            }.trim() + "."
+        }
+
+        /** «посчитай слова в буфере»: words and characters. */
+        fun textStats(s: String): String {
+            val w = Regex("[\\p{L}\\p{N}]+(?:[-'’][\\p{L}\\p{N}]+)*").findAll(s).count().toLong()
+            val c = s.length.toLong(); val ns = s.count { !it.isWhitespace() }.toLong()
+            return "$w " + plural(w, "слово", "слова", "слов") + ", $c " + plural(c, "символ", "символа", "символов") + ", без пробелов $ns."
         }
 
         fun gbnfLit(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -762,6 +814,24 @@ ${actionList()}${commandList()}"""
     // ---------- unit conversion ----------
     private class U(val id: String, val dim: Int, val k: Double, val forms: Array<String>, val pre: List<String>, val exact: List<String> = emptyList())
     private val UNITS_C = listOf(
+        // 5.3: compound units come first; convert() turns their spoken forms into these one-word tokens
+        U("kmh", 5, 1000.0 / 3600, arrayOf("километр в час", "километра в час", "километров в час"), emptyList(), listOf("kmh")),
+        U("mps", 5, 1.0, arrayOf("метр в секунду", "метра в секунду", "метров в секунду"), emptyList(), listOf("mps")),
+        U("mph", 5, 0.44704, arrayOf("миля в час", "мили в час", "миль в час"), emptyList(), listOf("mph")),
+        U("knot", 5, 1852.0 / 3600, arrayOf("узел", "узла", "узлов"), emptyList(), listOf("knot")),
+        U("sqkm", 6, 1e6, arrayOf("квадратный километр", "квадратных километра", "квадратных километров"), emptyList(), listOf("sqkm")),
+        U("sqm", 6, 1.0, arrayOf("квадратный метр", "квадратных метра", "квадратных метров"), emptyList(), listOf("sqm")),
+        U("sqcm", 6, 1e-4, arrayOf("квадратный сантиметр", "квадратных сантиметра", "квадратных сантиметров"), emptyList(), listOf("sqcm")),
+        U("sqft", 6, 0.09290304, arrayOf("квадратный фут", "квадратных фута", "квадратных футов"), emptyList(), listOf("sqft")),
+        U("ha", 6, 1e4, arrayOf("гектар", "гектара", "гектаров"), emptyList(), listOf("ha")),
+        U("sotka", 6, 100.0, arrayOf("сотка", "сотки", "соток"), emptyList(), listOf("sotka")),
+        U("acre", 6, 4046.8564224, arrayOf("акр", "акра", "акров"), emptyList(), listOf("acre")),
+        U("tb", 7, 1099511627776.0, arrayOf("терабайт", "терабайта", "терабайт"), emptyList(), listOf("tb")),
+        U("gb", 7, 1073741824.0, arrayOf("гигабайт", "гигабайта", "гигабайт"), emptyList(), listOf("gb")),
+        U("mb", 7, 1048576.0, arrayOf("мегабайт", "мегабайта", "мегабайт"), emptyList(), listOf("mb")),
+        U("kb", 7, 1024.0, arrayOf("килобайт", "килобайта", "килобайт"), emptyList(), listOf("kb")),
+        U("byte", 7, 1.0, arrayOf("байт", "байта", "байт"), emptyList(), listOf("byte")),
+        U("bit", 7, 0.125, arrayOf("бит", "бита", "бит"), emptyList(), listOf("bit")),
         U("km", 0, 1000.0, arrayOf("километр", "километра", "километров"), listOf("километр"), listOf("км")),
         U("cm", 0, 0.01, arrayOf("сантиметр", "сантиметра", "сантиметров"), listOf("сантиметр"), listOf("см")),
         U("mm", 0, 0.001, arrayOf("миллиметр", "миллиметра", "миллиметров"), listOf("миллиметр"), listOf("мм")),
@@ -783,6 +853,16 @@ ${actionList()}${commandList()}"""
         U("h", 4, 3600.0, arrayOf("час", "часа", "часов"), listOf("час"), listOf("ч")),
         U("d", 4, 86400.0, arrayOf("день", "дня", "дней"), listOf("дн", "сут"), listOf("день")),
     )
+    private fun bw(x: String) = Regex("(?<![\\p{L}\\d])(?:$x)(?![\\p{L}\\d])")
+    private val COMPOUND = listOf(
+        bw("(?:километр\\p{L}*|км) в час|км ч|кмч") to "kmh", bw("(?:метр\\p{L}*|м) в секунду|м с") to "mps",
+        bw("мил\\p{L}* в час") to "mph", bw("узл\\p{L}*|узел") to "knot",
+        bw("квадратн\\p{L}* километр\\p{L}*|кв км|км2|км²") to "sqkm", bw("квадратн\\p{L}* сантиметр\\p{L}*|кв см|см2|см²") to "sqcm",
+        bw("квадратн\\p{L}* фут\\p{L}*|кв фут\\p{L}*") to "sqft", bw("квадратн\\p{L}* метр\\p{L}*|кв м|м2|м²|квадрат(?:а|ов)?") to "sqm",
+        bw("гектар\\p{L}*|га") to "ha", bw("сот(?:ка|ки|ок|ку|ках|кам|ке)") to "sotka", bw("акр\\p{L}*") to "acre",
+        bw("терабайт\\p{L}*|тб") to "tb", bw("гигабайт\\p{L}*|гб|гиг(?:а|ов|ы|ах)?") to "gb", bw("мегабайт\\p{L}*|мб|мег(?:а|ов|и)?") to "mb",
+        bw("килобайт\\p{L}*|кб") to "kb", bw("байт\\p{L}*") to "byte", bw("бит(?:а|ов|ы)?") to "bit")
+
     private val FILL = setOf("переведи", "перевести", "переведите", "конвертируй", "сконвертируй", "преобразуй", "посчитай", "сколько", "будет",
         "это", "в", "во", "из", "по", "а", "мне", "примерно", "получится", "то", "есть", "равно", "шкале")
     private val LINK = setOf("в", "во", "это", "из", "переведи", "перевести", "переведите", "конвертируй", "сконвертируй", "преобразуй")
@@ -806,29 +886,40 @@ ${actionList()}${commandList()}"""
         val c = raw.lowercase().replace('ё', 'е').replace(Regex("(?<=\\d),(?=\\d)"), ".")
             .replace(Regex("[^\\p{L}\\p{N}.\\- ]"), " ").replace(Regex("(?<!\\d)\\.|\\.(?!\\d)"), " ").replace(Regex("-(?!\\d)"), " ")
             .replace(Regex("\\s+"), " ").trim()
-        val w = numify(c).split(' ').filter { it.isNotEmpty() }
+        var cc = c
+        for ((re, tok) in COMPOUND) cc = re.replace(cc, tok)
+        val w = numify(cc).split(' ').filter { it.isNotEmpty() }
         if (w.size < 3 || w.size > 12) return null
-        var num: Double? = null; var numAt = -1; var neg = false; var deg = false; var link = false
+        var num: Double? = null; var numAt = -1; var neg = false; var deg = false; var link = false; var po = false
         val us = ArrayList<Pair<Int, U>>()
         for ((i, x) in w.withIndex()) {
             when {
                 x == "минус" -> neg = true
                 NUMR.matches(x) -> { if (num != null) return null; num = x.toDoubleOrNull() ?: return null; numAt = i }
                 x.startsWith("градус") -> deg = true
-                x in FILL -> if (x in LINK) link = true
+                x in FILL -> { if (x in LINK) link = true; if (x == "по") po = true }
                 else -> us.add(i to (unitOf(x) ?: return null))
             }
         }
+        val poOnly = po && !link          // «20 градусов по Фаренгейту»: the said scale is the source
+        if (num == null && link && w.first() == "сколько" && us.size == 2 && us[0].second.id != us[1].second.id) {
+            // «сколько метров в километре»: one of the second unit
+            num = 1.0; numAt = us[1].first - 1
+            val a = us[1].second; val b = us[0].second
+            if (a.dim != b.dim || a.dim == 2) return null
+            return "1 ${a.forms[0]} — это ${num2(a.k / b.k)} ${form(b, a.k / b.k)}."
+        }
         val n0 = num ?: return null
-        if (!link || us.isEmpty()) return null
+        if (!(link || poOnly) || us.isEmpty()) return null
         val n = if (neg) -Math.abs(n0) else n0
         var src = us.firstOrNull { it.first > numAt }?.second
         var dst = us.firstOrNull { it.second.id != src?.id }?.second
         if (src == null || dst == null) {
-            // "30 градусов в фаренгейты": only the target scale is said
+            // "30 градусов в фаренгейты": only the target scale is said; «по фаренгейту»: only the source
             val only = us.map { it.second }.distinctBy { it.id }.singleOrNull()
             if (!deg || only == null || only.dim != 2) return null
-            dst = only; src = UNITS_C.first { it.dim == 2 && it.id != only.id }
+            val other = UNITS_C.first { it.dim == 2 && it.id != only.id }
+            if (poOnly) { src = only; dst = other } else { dst = only; src = other }
         }
         val a = src ?: return null; val b = dst ?: return null
         if (a.dim != b.dim || a.id == b.id) return null
@@ -1233,6 +1324,107 @@ ${actionList()}${commandList()}"""
         return null
     }
 
+
+    // ---------- 5.3: phone butler (notifications, calendar, alarms, calls, quick settings, clipboard) ----------
+    private val APPN = "(телеграм\\p{L}*|телеграмм\\p{L}*|телег\\p{L}*|тг|telegram|ватсап\\p{L}*|вотсап\\p{L}*|вацап\\p{L}*|ватцап\\p{L}*|whatsapp|вк|вконтакте|контакте|почт\\p{L}*|gmail|джимейл\\p{L}*|инстаграм\\p{L}*|инсте|инстe|дискорд\\p{L}*|discord|ютуб\\p{L}*|youtube|смс|sms|сообщениях|вайбер\\p{L}*|viber)"
+    private val R_NOTIF_APP = Regex("^(?:что (?:нового|пришло|пишут|там|новенького) (?:в|во|из) $APPN|(?:прочитай |покажи |озвучь )?(?:уведомления|сообщения) (?:из|в|от) $APPN|что (?:в|во) $APPN|есть (?:что|что нибудь|новое|новые) (?:в|из|во) $APPN|(?:прочитай|покажи) $APPN)$")
+    private val R_NOTIF_WHO = Regex("^(?:что (?:пишет|написал|написала|прислал|прислала|ответил|ответила)(?: мне)?|есть (?:что|что нибудь|сообщения|новое) от|(?:прочитай |покажи )?(?:сообщения|уведомления|сообщение) от|что от) ([\\p{L}\\p{N}-]+(?: [\\p{L}\\p{N}-]+)?)(?: (?:в|во) $APPN)?$")
+    private val R_NOTIF_N = Regex("^(?:прочитай|озвучь|покажи)(?: мне)?(?: последние)? (\\d{1,2}) (?:последних )?уведомлен\\p{L}*$|^(?:прочитай|озвучь) все уведомления$")
+    private val NOT_WHO2 = setOf("мне", "там", "нового", "новое", "в", "во", "про", "о", "об", "это", "он", "она", "они")
+    private val R_REPLY = Regex("^(?:ответь|ответьте|ответить|напиши в ответ|ответь в ответ)(?:\\s+(ей|ему|им|туда|на это|на него|на нее|на неё))?(?:[,:]?\\s+(.*))?$", RegexOption.IGNORE_CASE)
+    private val REPLY_NOT = setOf("на", "мне", "честно", "почему", "зачем", "как", "кто", "где", "когда", "сам", "сама", "пожалуйста", "нам", "себе")
+
+    private val R_CAL1 = Regex("^(?:что у меня|расписание|события|встречи|планы|дела|что запланировано|что по плану)(?: на)? (сегодня|завтра|послезавтра)(?: в календаре)?$")
+    private val R_CAL2 = Regex("^(?:какие (?:у меня )?(?:планы|дела|встречи|события)|мои (?:планы|встречи|события|дела)|что (?:у меня )?в календаре|есть ли (?:у меня )?(?:встречи|планы|дела|события)|что (?:у меня )?запланировано)(?: на)?(?: (сегодня|завтра|послезавтра))?(?: в календаре| у меня)?$")
+    private val R_CAL_ADD = Regex("^(?:(?:добавь|создай|запиши|внеси|поставь|сделай)(?: в календарь)? (встречу|событие|мероприятие|созвон|встреча)|(?:добавь|внеси|запиши) в календарь|запланируй|назначь (встречу|созвон))(?:[,:]?\\s+(.*))?$", RegexOption.IGNORE_CASE)
+
+    private val R_ALARM_IN = Regex("^(?:поставь |заведи |установи |включи )?(?:будильник|разбуди меня|разбуди)(?: на)? через (.+)$")
+    private val R_ALARM_Q = Regex("^(?:какие (?:у меня )?(?:есть )?будильники|какой (?:у меня )?будильник(?: стоит| поставлен)?|на (?:сколько|когда|какое время) (?:стоит |поставлен )?(?:у меня )?будильник|во сколько (?:стоит |поставлен )?(?:у меня )?будильник|когда (?:прозвенит |зазвонит )?будильник|(?:есть ли|стоит ли|поставлен ли) будильник|будильник стоит|следующий будильник)$")
+    private val R_ALARM_OFF = Regex("^(?:отмени|выключи|отключи|удали|убери|сними)(?: мой| этот| следующий| ближайший| утренний)? будильник$|^(?:отмени|выключи|отключи|удали|убери|сними) (?:все|мои|все мои) будильники$")
+
+    private val R_CALLS = Regex("^(?:кто (?:мне )?(?:звонил|звонила|звонили)(?: мне)?(?: сегодня)?|кто последний звонил|(?:покажи |прочитай )?(?:пропущенные(?: звонки| вызовы)?|последние (?:звонки|вызовы))|(?:есть |были )(?:ли )?(?:пропущенные|звонки)(?: звонки)?|журнал звонков|список звонков|последний звонок)$")
+    private val R_REDIAL = Regex("^(?:перезвони(?: (?:последнему|ему|ей|обратно|последнему звонившему|на последний номер))?|(?:позвони|набери) (?:последнему|последнему звонившему|на последний номер|последний номер))$")
+
+    private val R_AIR = Regex("^(?:(?:включи|выключи|отключи|открой|вруби) )?(?:режим (?:полета|самолета)|авиа ?режим|самолетный режим|режим в самолете)$")
+    private val R_DARK = Regex("^(?:(?:включи|выключи|отключи|открой|сделай|поставь|верни) )?(?:темн\\p{L}* (?:тему|тема|режим)|светл\\p{L}* (?:тему|тема)|тему (?:темной|светлой))$")
+    private val R_SAVER = Regex("^(?:(?:включи|выключи|отключи|открой|вруби) )?(?:режим )?(?:экономи\\p{L}*(?: (?:энергии|заряда|батареи|аккумулятора))?|энергосбережени\\p{L}*)$")
+    private val R_ROT = Regex("^(?:(включи|вруби|выключи|отключи|выруби|заблокируй|разблокируй) )?(?:авто ?поворот\\p{L}*(?: экрана)?|автоматический поворот(?: экрана)?|поворот экрана)$")
+    private val R_NET = Regex("^(?:(?:включи|выключи|отключи|открой) )?(?:мобильн\\p{L}* (?:интернет|данные|передачу данных)|передачу данных)$|^(?:включи|выключи|отключи) интернет$")
+    private val R_NFC = Regex("^(?:(?:включи|выключи|отключи|открой) )?(?:nfc|нфс|энэфси|бесконтактную оплату)$")
+
+    private val R_LAP = Regex("^(?:круг|новый круг|отметь круг|засеки круг|отсечка|отметка|круг секундомера|секундомер круг|следующий круг)$")
+    private val R_CLIP_SET = Regex("^(?:продиктуй и скопируй|запомни и скопируй|скопируй(?: в буфер(?: обмена)?)?(?: текст)?|запиши в буфер(?: обмена)?|положи в буфер(?: обмена)?|в буфер(?: обмена)?)[,:]?\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val R_CLIP_READ = Regex("^(?:прочитай|озвучь|покажи|что в|что лежит в|что у меня в)(?: мой)? буфер\\p{L}*(?: обмена)?$|^что (?:я )?(?:скопировал\\p{L}*|копировал\\p{L}*)$")
+    private val R_CLIP_WORDS = Regex("^(?:посчитай|подсчитай|сосчитай|сколько) (?:слова|слов|символы|символов|букв|буквы)(?: и (?:символы|символов|слова|слов|букв))? (?:в|во) (?:буфере|буфер|скопированном)(?: обмена)?$")
+
+    /** «что пишет Маша», «ответь ей ок», «что у меня завтра», «кто звонил», «режим полёта», «скопируй …»: one step or null. */
+    private fun butler(t: String, tn: String, raw: String): Step? {
+        R_NOTIF_N.find(tn)?.let { m -> return Step("read_notifs", "n=" + (m.groupValues[1].toIntOrNull() ?: 10).coerceIn(1, 15)) }
+        R_NOTIF_APP.find(t)?.let { m -> return Step("read_notifs", "app=" + appAlias(m.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: "")) }
+        R_NOTIF_WHO.find(t)?.let { m ->
+            val who = m.groupValues[1]
+            if (who.split(' ').first() !in NOT_WHO2 && who !in NOT_WHO2) {
+                val app = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { ";app=" + appAlias(it) } ?: ""
+                return Step("read_notifs", "who=$who$app")
+            }
+        }
+        replyStep(raw)?.let { return it }
+        R_CAL1.find(t)?.let { return Step("cal", dayN(it.groupValues[1]).toString()) }
+        R_CAL2.find(t)?.let { return Step("cal", dayN(it.groupValues[1]).toString()) }
+        calAddStep(raw)?.let { return it }
+        R_ALARM_IN.find(tn)?.let { m -> durSecs(m.groupValues[1])?.let { s -> return Step("alarm", "in:" + s.coerceIn(60, 86400)) } }
+        if (R_ALARM_Q.matches(t)) return Step("alarm_q", "")
+        if (R_ALARM_OFF.matches(t)) return Step("alarm_off", if (t.endsWith("будильники")) "all" else "next")
+        if (R_CALLS.matches(t)) return Step("calls", "list")
+        if (R_REDIAL.matches(t)) return Step("calls", "redial")
+        if (R_AIR.matches(t)) return Step("settings", "airplane")
+        if (R_DARK.matches(t)) return Step("settings", "dark")
+        if (R_SAVER.matches(t)) return Step("settings", "saver")
+        if (R_NET.matches(t)) return Step("settings", "internet")
+        if (R_NFC.matches(t)) return Step("settings", "nfc")
+        R_ROT.find(t)?.let { m -> return Step("rotate", when (m.groupValues[1]) { "" -> "toggle"; "включи", "вруби", "разблокируй" -> "on"; else -> "off" }) }
+        if (Regex("^(?:быстрые настройки|открой быстрые настройки|панель быстрых настроек|покажи быстрые настройки)$").matches(t)) return Step("screen", "quick")
+        if (Regex("^(?:раздели экран|разделить экран|разделенный экран|два окна|раздели окно|сплит скрин|split screen)$").matches(t)) return Step("screen", "split")
+        if (Regex("^(?:меню (?:выключения|питания)|кнопка питания|покажи меню выключения)$").matches(t)) return Step("screen", "power")
+        if (R_LAP.matches(t)) return Step("stopwatch", "lap")
+        if (R_CLIP_WORDS.matches(t)) return Step("clip", "words")
+        if (R_CLIP_READ.matches(t)) return Step("clip", "read")
+        R_CLIP_SET.find(raw.trim())?.let { m ->
+            val x = m.groupValues[1].trim().trim('«', '»', '"', ' ')
+            if (x.isNotEmpty() && norm(x) !in setOf("это", "ссылку", "текст", "его", "ее", "все", "в буфер")) return Step("clip_set", x)
+        }
+        return null
+    }
+
+    private fun dayN(w: String) = when (w) { "завтра" -> 1; "послезавтра" -> 2; else -> 0 }
+
+    /** «ответь ей ок» -> reply last|ок; «ответь Маше буду позже» -> reply |Маше буду позже (Actions finds Маша); no text -> a question. Never sends by itself. */
+    fun replyStep(raw: String): Step? {
+        val s = raw.trim().trimEnd('.', '!')
+        val m = R_REPLY.find(s) ?: return null
+        val pron = if (m.groupValues[1].isEmpty()) "" else "last"
+        var text = m.groupValues[2].trim().trim(',', ':', ';', '—', '-', '«', '»', '"', ' ')
+        if (pron.isEmpty() && norm(text).substringBefore(' ') in REPLY_NOT) return null
+        text = text.replace(Regex("^(?:что|чтобы)[,]?\\s+", RegexOption.IGNORE_CASE), "").trim()
+        if (text.isEmpty()) return Step("ask", s + "|Что ответить?")
+        return Step("reply", "$pron|$text")
+    }
+
+    /** «добавь встречу завтра в 15 с Петей» -> cal_add at+1:15:00|Встреча с Петей; no time -> a question. The calendar app asks to save. */
+    fun calAddStep(raw: String): Step? {
+        val s = raw.trim().trimEnd('.', '!', '?')
+        val m = R_CAL_ADD.find(s) ?: return null
+        val nounW = norm(m.groupValues[1].ifEmpty { m.groupValues[2] })
+        val noun = when { nounW.startsWith("встреч") -> "Встреча"; nounW.startsWith("событи") -> "Событие"; nounW.startsWith("мероприят") -> "Мероприятие"; nounW.startsWith("созвон") -> "Созвон"; else -> "" }
+        val rest = m.groupValues[3].trim()
+        if (rest.isEmpty()) return Step("ask", s + "|Когда и с кем? Например: завтра в 15 с Петей.")
+        val r = remindArgCased("напомни $rest") ?: return null
+        if (r.isEmpty()) return Step("ask", s + "|На когда? Например: завтра в 15.")
+        val text = r.substringAfter('|').let { if (it == "напоминание") "" else it }
+        val title = listOf(noun, text).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { "Событие" }.replaceFirstChar { it.uppercase() }
+        return Step("cal_add", r.substringBefore('|') + "|" + title)
+    }
+
     fun rule(clause0: String): Step? = runCatching { ruleCore(clause0) }.getOrNull()
 
     private fun ruleCore(clause0: String): Step? {
@@ -1270,6 +1462,7 @@ ${actionList()}${commandList()}"""
         val raw = clause.trim()
         if (R_HELP.matches(t)) return Step("help", "")
         ASKS.firstOrNull { it.first.matches(t) }?.let { return Step("ask", it.second + "|" + it.third) }
+        butler(t, tn, raw)?.let { return it }
         msgStep(raw)?.let { return it }
         R_MEM_PUT.find(raw)?.let { m ->
             val n = norm(m.groupValues[1])
@@ -1287,11 +1480,16 @@ ${actionList()}${commandList()}"""
             calc(rest)?.let { return Step("say", it) }
             worldTime(rest)?.let { return Step("say", it) }
             convert(rest)?.let { return Step("say", it) }
-            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs", "days_to", "stopwatch", "reminders", "phone") }?.let { return it }
+            ruleCore(rest)?.takeIf { it.a in setOf("time", "battery", "help", "read_notes", "read_notifs", "days_to", "stopwatch", "reminders", "phone", "cal", "alarm_q", "calls", "clip") }?.let { return it }
             memAsk(norm(rest))?.let { return it }
             return Step("say", rest)
         }
-        Regex("^(?:позвони|набери|вызови)(?: на)?(?: номер)? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { return Step("dial", it.groupValues[1].trim()) }
+        Regex("^(?:позвони|набери|вызови|перезвони)(?: на)?(?: номер)? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
+            val who = m.groupValues[1].trim()
+            // «позвони маме по громкой»: Jarvis turns the speaker on once the call connects
+            val sp = Regex("[,]?\\s+(?:по|на|через|с) громк\\p{L}*(?: связ\\p{L}*)?$|[,]?\\s+по громкоговорителю$", RegexOption.IGNORE_CASE)
+            return if (sp.containsMatchIn(who) && who.replace(sp, "").isNotBlank()) Step("dial", who.replace(sp, "").trim() + "|speaker") else Step("dial", who)
+        }
         Regex("^(?:запиши заметку|добавь заметку|сделай заметку|создай заметку|запиши в заметки|заметка|запиши)[:,]? (.+)$", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
             val n = m.groupValues[1].trim()
             if (norm(n) !in setOf("видео", "экран", "звук", "голос", "заметку")) return Step("note", n)
@@ -1393,6 +1591,7 @@ ${actionList()}${commandList()}"""
         }
     }
 
+    private val WHOLE = setOf("clip_set", "reply", "cal_add")
     private val FREE_TEXT = setOf("sms", "note", "type", "say", "web_search", "browser_search", "recon", "msg", "mem_put")
 
     /**
@@ -1401,6 +1600,8 @@ ${actionList()}${commandList()}"""
      * A tail that is neither a command nor hints at one («…и молоко») stays glued to a part the model will read anyway.
      */
     fun split(text: String): List<String> {
+        // «скопируй привет и пока», «ответь ей: да, буду», «добавь встречу с Петей и Машей завтра в 15»: one free-text command
+        rule(text)?.let { if (it.a in WHOLE) return listOf(text.trim()) }
         val out = mutableListOf<IntRange>()
         var pos = 0
         val cuts = SPLIT.findAll(text).toList()
@@ -1457,17 +1658,19 @@ ${actionList()}${commandList()}"""
         // one small decision per part: a 0.5b model gets single steps right far more often than whole chains
         val steps = mutableListOf<Step>()
         val says = mutableListOf<String>()
+        val src = mutableListOf<String>()
         for (part in split(text)) {
-            match(part)?.let { steps.add(Step("run", it.name)); continue }
-            rule(part)?.let { steps.add(it); continue }
+            match(part)?.let { steps.add(Step("run", it.name)); src.add("cmd:" + it.name); continue }
+            rule(part)?.let { steps.add(it); src.add("rule:" + it.a); continue }
             // a broken or cut-off JSON from the model is "not understood", not a crash
             val p = runCatching { parseDo(llm(promptDo(part), grammarDo(part, 1))) }
                 .getOrElse { if (it is IllegalStateException) throw it else Plan(emptyList(), "") }
             // junk from a small model (JSON bits, a word on repeat) is dropped, not read aloud
             steps.addAll(p.steps.filter { it.a != "say" || sane(it.v).isNotEmpty() })
+            src.add("model:" + p.steps.joinToString(",") { it.a }.ifEmpty { "say" })
             sane(p.say).takeIf { it.isNotEmpty() }?.let { says.add(it) }
         }
         val say = if (steps.isEmpty() || says.size <= 1) says.joinToString(" ") else ""
-        return Plan(steps, say)
+        return Plan(steps, say, src = src)
     }
 }

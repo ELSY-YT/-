@@ -43,6 +43,13 @@ object Jarvis {
     fun init(ctx: Context) {
         if (inited) return
         app = ctx.applicationContext
+        // 5.3: the debug log survives restarts and crashes (Settings → «Журнал»)
+        Trace.load(File(app.filesDir, "trace.txt"))
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            runCatching { Trace.add("crash", "${th.name}: $e " + e.stackTrace.take(4).joinToString(" < ")); Trace.flush() }
+            prev?.uncaughtException(th, e)
+        }
         LlamaBridge.init(app.applicationInfo.nativeLibraryDir)
         prefs = Prefs(File(app.filesDir, "prefs.json"))
         store = CommandStore(File(app.filesDir, "commands.json"))
@@ -168,6 +175,30 @@ object Jarvis {
 
     fun llm(): Llm = if (prefs.backend == "ollama") OllamaLlm(prefs) else LocalLlm(prefs)
 
+    /** Step lines go to the screen and to the debug log. */
+    private val stepLog: (String) -> Unit = { emit("step", "text" to it); Trace.add("step", it) }
+
+    /** A permission dialog was answered: the command that asked runs again, or the user hears how to allow it later. */
+    fun afterPerm(granted: Boolean) {
+        val s = actions.permStep ?: return
+        actions.permStep = null
+        Trace.add("perm", "${s.a} " + if (granted) "разрешено" else "отказано")
+        if (!granted) { say("Хорошо. Без доступа это не получится, его можно дать в настройках Джарвиса, раздел Разрешения."); return }
+        runSteps(listOf(s))
+    }
+
+    /** Runs steps on the worker, one task at a time like handle(). */
+    fun runSteps(steps: List<Step>, tries: Int = 0) {
+        val free = synchronized(this) { if (busy) false else { busy = true; true } }
+        if (!free) { if (tries < 20) main.postDelayed({ runSteps(steps, tries + 1) }, 500); return }
+        emit("busy", "on" to true)
+        worker.execute {
+            try { actions.stopped = false; actions.runAll(steps, stepLog) }
+            catch (e: Exception) { Trace.add("error", e.toString()); emit("error", "text" to (e.message ?: e.toString())) }
+            finally { busy = false; emit("busy", "on" to false); Trace.flush() }
+        }
+    }
+
     private fun emit(type: String, vararg kv: Pair<String, Any?>) {
         val o = JSONObject().put("type", type)
         for ((k, v) in kv) o.put(k, v)
@@ -185,6 +216,7 @@ object Jarvis {
         val text = if (prefs.sir && raw.length < 70 && !raw.contains("сэр", true) && raw.trimEnd().last() in ".!")
             raw.trimEnd().dropLast(1) + ", сэр" + raw.trimEnd().last() else raw
         emit("say", "text" to text)
+        Trace.add("say", text)
         if (!raw.startsWith("Не понял")) lastSaid = text
         if (prefs.speak && ttsReady) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime())
     }
@@ -230,6 +262,7 @@ object Jarvis {
     fun handle(text: String, handsMode: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
+        Trace.add("heard", t)
         // "Джарвис, хватит", "замолчи, пожалуйста" count too
         val nq = runCatching { Brain.norm(brain.tidy(brain.clean(t))) }.getOrDefault(Brain.norm(t)).trim()
         if (nq in STOP && busy) { emit("user", "text" to t); stop(); return }
@@ -263,8 +296,8 @@ object Jarvis {
                 val askStep = if (ak != null && n !in NO && brain.rule(t) == null && brain.match(t) == null) brain.resolveAsk(ak, t) else null
                 when {
                     ak != null && n in NO -> say("Хорошо.")
-                    askStep != null -> { actions.stopped = false; actions.runAll(listOf(askStep), { emit("step", "text" to it) }) }
-                    sg != null && (n in YES || n in YES_STEP) -> { actions.stopped = false; actions.runAll(listOf(sg), { emit("step", "text" to it) }) }
+                    askStep != null -> { actions.stopped = false; Trace.add("route", "ask→${askStep.a}"); actions.runAll(listOf(askStep), stepLog) }
+                    sg != null && (n in YES || n in YES_STEP) -> { actions.stopped = false; Trace.add("route", "yes→${sg.a}"); actions.runAll(listOf(sg), stepLog) }
                     sg != null && n in NO -> say("Хорошо.")
                     p != null && n in YES -> { store.put(p); pending = null; say("Сохранил команду «${p.name}».") ; emit("commands") }
                     p != null && n in NO -> { pending = null; say("Не сохраняю.") }
@@ -272,23 +305,30 @@ object Jarvis {
                         val goal = brain.clean(t).replace(HANDS, "").ifBlank { t }
                         notifyRunning(goal)
                         actions.stopped = false
-                        say(hands.run(goal) { emit("step", "text" to it) })
+                        Trace.add("route", "hands")
+                        say(hands.run(goal, stepLog))
                     }
                     !brain.isCreate(t) && brain.deleteTarget(t) == null && brain.isChat(t) -> {
                         pending = null
                         actions.stopped = false
                         val q = brain.clean(t)
                         brain.chatBudget = ((prefs.nCtx - 200) * 2).coerceIn(900, 14000)
+                        val t0 = android.os.SystemClock.elapsedRealtime()
                         val a = try { speakAnswer(brain.promptChat(q), 160) } catch (e: IllegalStateException) {
                             // a long talk filled n_ctx: start the memory over instead of failing
                             if (e.message?.contains("контекст") == true && brain.historySize() > 0) { brain.forget(); speakAnswer(brain.promptChat(q), 160) } else throw e
                         }
                         brain.remember(q, a)
+                        Trace.add("route", "chat ${android.os.SystemClock.elapsedRealtime() - t0} ms, ${a.length} симв.")
                         if (!actions.stopped) askFollow()
                     }
                     else -> {
                         pending = null
-                        val plan = brain.think(t) { prompt, grammar -> llm().gen(prompt, grammar, 220) }
+                        val plan = brain.think(t) { prompt, grammar ->
+                            val t0 = android.os.SystemClock.elapsedRealtime()
+                            llm().gen(prompt, grammar, 220).also { Trace.add("model", "${android.os.SystemClock.elapsedRealtime() - t0} ms: " + it.take(160)) }
+                        }
+                        Trace.add("route", plan.src.joinToString(" ").ifEmpty { if (plan.newCommand != null) "create" else if (plan.matched != null) "cmd:${plan.matched}" else "—" })
                         val nc = plan.newCommand
                         if (nc != null) {
                             if (nc.steps.isEmpty()) say("Не понял, из каких действий собрать команду. Скажи, например: создай команду кино: громкость 70 и открой ютуб.")
@@ -297,15 +337,17 @@ object Jarvis {
                             if (plan.matched != null) emit("step", "text" to "⚡ своя команда «${plan.matched}»")
                             actions.stopped = false
                             if (plan.steps.size > 1) notifyRunning(t)
-                            actions.runAll(plan.steps, { emit("step", "text" to it) })
+                            actions.runAll(plan.steps, stepLog)
                             say(plan.say)
                             if (plan.steps.isEmpty() && plan.say.isBlank()) say(brain.fallback(t))
                         }
                     }
                 }
             } catch (e: Exception) {
+                Trace.add("error", e.toString())
                 emit("error", "text" to (e.message ?: e.toString()))
             } finally {
+                Trace.flush()
                 busy = false
                 cancelNotice()
                 emit("busy", "on" to false)
