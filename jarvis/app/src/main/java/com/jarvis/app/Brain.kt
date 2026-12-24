@@ -974,6 +974,12 @@ ${actionList()}${commandList()}"""
             var pr = k >= 2; var i = 2L; while (pr && i * i <= k) { if (k % i == 0L) pr = false; i++ }
             return if (pr) "Да, $k простое." else "Нет, $k не простое."
         }
+        Regex("^(?:нок|наименьшее общее кратное) (?:чисел )?(\\d{1,9}) и (\\d{1,9})$").find(t)?.let { m ->
+            val p = m.groupValues[1].toLong(); val q = m.groupValues[2].toLong()
+            if (p == 0L || q == 0L) return "Для нуля кратного нет."
+            var x = p; var y = q; while (y != 0L) { val r = x % y; x = y; y = r }
+            return (p / x * q).toString()
+        }
         Regex("^(?:остаток от деления|остаток) (\\d{1,12}) на (\\d{1,12})$").find(t)?.let { m ->
             val b = m.groupValues[2].toLong(); if (b == 0L) return "Делить на ноль нельзя."
             return (m.groupValues[1].toLong() % b).toString()
@@ -1013,6 +1019,16 @@ ${actionList()}${commandList()}"""
     }
 
     /** "сколько мне лет, если я родился 5 мая 1990", "сколько дней прошло с 1 января 2020". Calendar arithmetic, no model. */
+    fun untilClock(raw: String, now: java.time.LocalTime = java.time.LocalTime.now()): String? {
+        val t = numify(norm(tidy(raw)).trim())
+        val m = Regex("^сколько (?:осталось |времени осталось |еще )?до (\\d{1,2})[: .](\\d{2})$").find(t) ?: return null
+        val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
+        if (h > 23 || mi > 59) return null
+        var d = (h * 60 + mi) - (now.hour * 60 + now.minute); if (d <= 0) d += 1440
+        val hh = d / 60; val mm = d % 60
+        return "Осталось " + (if (hh > 0) "$hh ч " else "") + "$mm мин."
+    }
+
     fun since(raw: String, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
         val t = numify(norm(tidy(raw)).trim()).replace(Regex("^а "), "")
         val mo = MONTHS_G.joinToString("|")
@@ -1304,6 +1320,7 @@ ${actionList()}${commandList()}"""
         dateQ(clause)?.let { return Step("say", it) }
         bill(clause)?.let { return Step("say", it) }
         mathFn(clause)?.let { return Step("say", it) }
+        untilClock(clause)?.let { return Step("say", it) }
         since(clause)?.let { return Step("say", it) }
         choose(clause)?.let { return Step("say", it) }
         convert(clause)?.let { return Step("say", it) }
