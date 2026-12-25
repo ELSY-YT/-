@@ -693,6 +693,16 @@ class BrainRuleTest {
         assertEquals(true to 1, Sos.PATTERN.first()); assertEquals(false to 4, Sos.PATTERN.last())
     }
 
+    @Test fun drive_mode() {
+        assertEquals(Step("drive", "on"), brain.rule("я за рулём"))
+        assertEquals(Step("drive", "on"), brain.rule("включи режим за рулём"))
+        assertEquals(Step("drive", "on"), brain.rule("Джарвис, я еду"))
+        assertEquals(Step("drive", "off"), brain.rule("выключи режим за рулём"))
+        assertEquals(Step("drive", "off"), brain.rule("я приехал"))
+        assertNull(Drive.parse("где мои ключи")); assertNull(Drive.parse("позвони маме"))
+        assertTrue(Drive.hint(true).contains("ответь")); assertEquals("", Drive.hint(false))
+    }
+
     @Test fun window_choice() {
         assertEquals("window", WindowChoice.pick(true, true, false, false))
         assertEquals("lock", WindowChoice.pick(true, true, false, true))

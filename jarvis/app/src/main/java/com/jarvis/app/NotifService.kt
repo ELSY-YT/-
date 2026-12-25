@@ -45,7 +45,7 @@ class NotifService : NotificationListenerService() {
         }
         if (!live) return
         Jarvis.init(this)
-        if (Jarvis.prefs.readNotifs) Jarvis.say(line.spoken())
+        if (Jarvis.prefs.readNotifs) Jarvis.say(line.spoken() + if (Jarvis.prefs.drive) Drive.hint(line.reply != null) else "")
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

@@ -26,6 +26,8 @@ class Prefs(private val file: File) {
     var overlay = true                     // 6.2: answer in a floating window (needs «Поверх других окон»)
     var overlayAsked = false
     var batteryAsked = false
+    var drive = false                      // 6.6: «за рулём»: read messages aloud
+    var driveRead = false                  // readNotifs before drive mode, restored after
     var nightDim = false                   // «спокойной ночи» also turns the brightness down
 
     init { load() }
@@ -43,6 +45,7 @@ class Prefs(private val file: File) {
             wake = o.optBoolean("wake", wake); readNotifs = o.optBoolean("readNotifs", readNotifs)
             followUp = o.optBoolean("followUp", followUp); idleMin = o.optInt("idleMin", idleMin).coerceIn(0, 240)
             routines = o.optBoolean("routines", routines); nightDim = o.optBoolean("nightDim", nightDim)
+            drive = o.optBoolean("drive", drive); driveRead = o.optBoolean("driveRead", driveRead)
             overlay = o.optBoolean("overlay", overlay); overlayAsked = o.optBoolean("overlayAsked", overlayAsked); batteryAsked = o.optBoolean("batteryAsked", batteryAsked)
         }
     }
@@ -52,7 +55,7 @@ class Prefs(private val file: File) {
         .put("voicePitch", voicePitch.toDouble()).put("voiceRate", voiceRate.toDouble()).put("voiceName", voiceName)
         .put("ttsEngine", ttsEngine).put("sir", sir).put("wake", wake).put("readNotifs", readNotifs)
         .put("followUp", followUp).put("idleMin", idleMin).put("routines", routines).put("nightDim", nightDim)
-        .put("overlay", overlay).put("overlayAsked", overlayAsked).put("batteryAsked", batteryAsked)
+        .put("drive", drive).put("driveRead", driveRead).put("overlay", overlay).put("overlayAsked", overlayAsked).put("batteryAsked", batteryAsked)
 
     @Synchronized fun save() { file.parentFile?.mkdirs(); file.writeText(toJson().toString(1)) }
 

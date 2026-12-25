@@ -1518,6 +1518,7 @@ ${actionList()}${commandList()}"""
         Translate.parse(t0)?.let { return Step("translate", it) }
         News.parse(t0)?.let { return Step("news", it) }
         Sos.parse(t0)?.let { return Step("sos", it) }
+        Drive.parse(t0)?.let { return Step("drive", it) }
         // reminders first: their text may hold any words ("напомни через час проверить почту")
         if (Regex("^(?:покажи |прочитай |назови |озвучь )?(?:мои |все )?напоминания$|^какие (?:у меня )?(?:есть )?напоминания$|^есть (?:ли )?напоминания$").matches(t0)) return Step("reminders", "list")
         if (Regex("^(?:отмени|удали|убери|сбрось|очисти|выключи) (?:мои |все )?(?:мои |все )?напоминани[ея]$").matches(t0)) return Step("reminders", "cancel")

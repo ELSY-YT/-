@@ -147,6 +147,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "translate" -> translate(s.v)
         "news" -> news(s.v)
         "sos" -> sos(s.v)
+        "drive" -> drive(s.v)
         "battery_opt" -> run {
             runCatching {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -593,6 +594,19 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     }
 
     /** 6.4: headlines from public RSS (Lenta, TASS). The last set is cached for offline. */
+    private fun drive(v: String): String {
+        val p = Jarvis.prefs
+        if (v == "on") {
+            if (!p.drive) { p.set("driveRead", p.readNotifs.toString()) }
+            p.set("drive", "true"); p.set("readNotifs", "true"); p.set("speak", "true")
+            val access = NotifService.enabled(ctx)
+            if (!access) runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return Drive.onSay(p.driveRead, access).also(say)
+        }
+        if (p.drive) { p.set("drive", "false"); p.set("readNotifs", p.driveRead.toString()) }
+        return Drive.offSay().also(say)
+    }
+
     private fun sos(v: String): String {
         when {
             v == "on" -> {
