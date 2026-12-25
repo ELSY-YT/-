@@ -31,6 +31,7 @@ class Prefs(private val file: File) {
     var nightDim = false                   // «спокойной ночи» also turns the brightness down
     var myEmail = ""                       // 6.7: «проверь меня» checks only the user's own email and nick saved here
     var myNick = ""
+    var dorkWarned = false                 // 6.8: «Используйте для своих сайтов…» said once
 
     init { load() }
 
@@ -49,6 +50,7 @@ class Prefs(private val file: File) {
             routines = o.optBoolean("routines", routines); nightDim = o.optBoolean("nightDim", nightDim)
             drive = o.optBoolean("drive", drive); driveRead = o.optBoolean("driveRead", driveRead)
             myEmail = o.optString("myEmail", myEmail); myNick = o.optString("myNick", myNick)
+            dorkWarned = o.optBoolean("dorkWarned", dorkWarned)
             overlay = o.optBoolean("overlay", overlay); overlayAsked = o.optBoolean("overlayAsked", overlayAsked); batteryAsked = o.optBoolean("batteryAsked", batteryAsked)
         }
     }
@@ -59,7 +61,7 @@ class Prefs(private val file: File) {
         .put("ttsEngine", ttsEngine).put("sir", sir).put("wake", wake).put("readNotifs", readNotifs)
         .put("followUp", followUp).put("idleMin", idleMin).put("routines", routines).put("nightDim", nightDim)
         .put("drive", drive).put("driveRead", driveRead).put("overlay", overlay).put("overlayAsked", overlayAsked).put("batteryAsked", batteryAsked)
-        .put("myEmail", myEmail).put("myNick", myNick)
+        .put("myEmail", myEmail).put("myNick", myNick).put("dorkWarned", dorkWarned)
 
     @Synchronized fun save() { file.parentFile?.mkdirs(); file.writeText(toJson().toString(1)) }
 
@@ -89,6 +91,7 @@ class Prefs(private val file: File) {
             "overlayAsked" -> overlayAsked = value == "true"
             "batteryAsked" -> batteryAsked = value == "true"
             "myEmail" -> { val v = value.trim(); if (v.isEmpty() || FullRecon.validEmail(v)) myEmail = v.lowercase() }
+            "dorkWarned" -> dorkWarned = value == "true"
             "myNick" -> { val v = value.trim().removePrefix("@"); if (v.isEmpty() || FullRecon.validNick(v)) myNick = v }
         }
         save()

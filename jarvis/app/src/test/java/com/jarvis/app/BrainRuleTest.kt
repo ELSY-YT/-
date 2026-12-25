@@ -823,4 +823,82 @@ class BrainRuleTest {
         assertEquals("Pointing_Up", g.feed("Pointing_Up", 800))
         assertTrue(GestureRules.idle(0, 120_000)); assertTrue(!GestureRules.idle(0, 119_000))
     }
+
+    // ---------- 6.8: «Номер», «Дорки», «Фото» ----------
+
+    @Test fun osint_cmds() {
+        eq("проверь номер +7 912 345-67-89", "osint phone||+7 912 345-67-89")
+        eq("Джарвис, проверь телефон 8 800 555 35 35", "osint phone||8 800 555 35 35")
+        eq("чей это код +44", "osint phone|code|+44"); eq("Джарвис, чей это код плюс 44", "osint phone|code|+44"); eq("чей это код 495", "osint phone|code|495")
+        eq("это мошенники?", "osint phone|scam|"); eq("это мошенники 89161234567", "osint phone|scam|89161234567")
+        eq("звонят из банка с +371 20000000 это мошенники", "osint phone|scam,bank|+371 20000000")
+        eq("дорки для example.com", "osint dorks|example.com"); eq("собери дорки по сайту www.example.com", "osint dorks|example.com"); eq("дорки", "osint dorks|")
+        eq("Джарвис, разбери фото", "osint photo|analyze"); eq("убери геометку с фото", "osint photo|clean"); eq("очисти метаданные фото", "osint photo|clean")
+        // not ours: the old commands stay
+        eq("набери номер 112", "dial 112"); eq("позвони маме", "dial маме"); eq("кто звонил", "calls list")
+        assertEquals(Step("recon_me", ""), brain.rule("проверь меня")); assertNull(OsintRules.parse("разбор полетов"))
+    }
+
+    @Test fun osint_owner_refused() {
+        for (q in listOf("кто владелец номера +7 912 345-67-89", "пробей номер 89123456789", "чей это номер +79123456789", "на кого зарегистрирован номер 89161234567"))
+            assertEquals(q, Step("say", PhoneCheck.OWNER_NO), brain.rule(q))
+        assertTrue(PhoneCheck.OWNER_NO.startsWith("Владельца номера я не ищу"))
+        // dorks only for a site, never for people, phones or emails
+        assertEquals(Step("say", Dorks.ONLY_DOMAIN), brain.rule("дорки для Иван Петров"))
+        assertEquals(Step("say", Dorks.ONLY_DOMAIN), brain.rule("дорки по номеру +79161234567"))
+        assertEquals(Step("say", Dorks.ONLY_DOMAIN), brain.rule("дорки для vasya@mail.ru"))
+    }
+
+    @Test fun osint_phone_parse() {
+        val ru = PhoneCheck.check("+7 912 345-67-89")
+        assertEquals("RU", ru.regionCode); assertEquals("mobile", ru.typeCode); assertTrue(ru.valid); assertTrue(ru.signs.isEmpty())
+        assertEquals("RU", PhoneCheck.check("89123456789").regionCode)
+        val gb = PhoneCheck.check("+44 20 7946 0958")
+        assertEquals("GB", gb.regionCode); assertEquals("fixed", gb.typeCode); assertTrue(gb.signs.contains("иностранный номер"))
+        assertTrue(PhoneCheck.speech(gb, false).startsWith("Номер +44 20 7946 0958"))
+        val us = PhoneCheck.check("+1 650 253 0000")
+        assertEquals("US", us.regionCode); assertTrue(us.valid)
+        val code = PhoneCheck.check("+44", codeAsk = true)
+        assertTrue(code.codeOnly); assertEquals("GB", code.regionCode); assertTrue(PhoneCheck.speech(code, false).startsWith("Код +44"))
+        assertTrue(PhoneCheck.check("+7").country.contains("Россия"))
+        val u = com.google.i18n.phonenumbers.PhoneNumberUtil.getInstance()
+        val ex = u.getExampleNumberForType("RU", com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberType.PREMIUM_RATE)
+        val prem = PhoneCheck.check("+${ex.countryCode}${ex.nationalNumber}")
+        assertEquals("premium", prem.typeCode); assertTrue(prem.signs.contains("платный номер"))
+        assertTrue(PhoneCheck.check("+371 20000000", bank = true).signs.any { it.contains("из банка") })
+        assertTrue(PhoneCheck.check("8 800 555 35 35").signs.isNotEmpty())
+        assertTrue(PhoneCheck.check("+89161234567").signs.isNotEmpty())
+        assertTrue(!PhoneCheck.check("привет").ok); assertEquals(PhoneCheck.ASK_NUMBER, PhoneCheck.speech(PhoneCheck.check(""), false))
+        // the search buttons only search for reviews, nothing about the owner
+        val links = PhoneCheck.searchLinks("+79123456789")
+        assertTrue(links.getString("Google").contains("%D0%BE%D1%82%D0%B7%D1%8B%D0%B2%D1%8B"))
+    }
+
+    @Test fun osint_dorks() {
+        val d = Dorks.build("example.com")
+        assertTrue(d.size in 15..25)
+        assertTrue(d.all { "site:" in it.q && "example.com" in it.q && "{d}" !in it.q })
+        assertEquals(Dorks.GROUPS.toSet(), d.map { it.group }.toSet())
+        assertTrue(d.none { "@" in it.q || "intext:\"+7" in it.q })
+        assertEquals("example.com", Dorks.target("https://www.example.com/page")); assertNull(Dorks.target("8.8.8.8")); assertNull(Dorks.target("Иван Петров"))
+        assertTrue(Dorks.url("yandex", d[0].q).startsWith("https://yandex.ru/search/?text=site%3Aexample.com"))
+        assertTrue(Dorks.speech("example.com", true).startsWith(Dorks.WARN)); assertTrue(!Dorks.speech("example.com", false).contains(Dorks.WARN))
+    }
+
+    @Test fun osint_photo_strip() {
+        fun seg(m: Int, payload: ByteArray): ByteArray { val n = payload.size + 2; return byteArrayOf(0xFF.toByte(), m.toByte(), (n shr 8).toByte(), n.toByte()) + payload }
+        val jpg = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + seg(0xE0, "JFIF\u0000123456789".toByteArray()) +
+            seg(0xE1, "Exif\u0000\u0000GPS55.75,37.61".toByteArray()) + seg(0xFE, "hello".toByteArray()) +
+            seg(0xE2, "ICC_PROFILE\u0000xy".toByteArray()) + seg(0xDB, byteArrayOf(1, 2)) + seg(0xDA, byteArrayOf(0)) +
+            byteArrayOf(0x11, 0x22, 0x33, 0xFF.toByte(), 0, 0x44, 0xFF.toByte(), 0xD9.toByte())
+        assertTrue(PhotoMeta.hasMeta(jpg))
+        val out = PhotoMeta.stripJpeg(jpg)!!
+        val s = String(out, Charsets.ISO_8859_1)
+        assertTrue(!PhotoMeta.hasMeta(out)); assertTrue("GPS" !in s); assertTrue("hello" !in s)
+        assertTrue("JFIF" in s); assertTrue("ICC_PROFILE" in s); assertTrue(s.endsWith("\u0011\u0022\u0033\u00FF\u0000\u0044\u00FF\u00D9"))
+        assertNull(PhotoMeta.stripJpeg("not a jpeg".toByteArray()))
+        assertEquals("12.03.2024 18:05", PhotoMeta.exifDate("2024:03:12 18:05:11")); assertEquals("", PhotoMeta.exifDate("0000:00:00 00:00:00"))
+        assertTrue(PhotoMeta.speech(4000, 3000, "", "", true).contains("есть геометка"))
+        assertTrue(PhotoMeta.GEO_CHECKLIST.size >= 6)
+    }
 }

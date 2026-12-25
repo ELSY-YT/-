@@ -36,6 +36,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var onSuggest: ((Step, String) -> Unit)? = null
     /** 6.7: a full run waits for «да»: the Recon screen shows the question. */
     var onReconAsk: ((String) -> Unit)? = null
+    /** 6.8: «Номер», «Дорки», «Фото»: Jarvis shows the card and says the short version. */
+    var onOsint: ((String) -> String)? = null
     /** Set by Jarvis (6.3): turn the gesture camera on (true) or off (false); returns the sentence to say. */
     var onGestures: ((Boolean) -> String)? = null
     /** Set by Jarvis: a half-said command. Jarvis asks the question and the next phrase completes the prefix. */
@@ -157,6 +159,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
             onSuggest?.invoke(Step("recon_full", "go:$t"), FullRecon.ASK) ?: say(FullRecon.ASK); "спросил: полный разбор $t"
         }
         "recon_me" -> research?.invoke("me", "") ?: "разведка недоступна"
+        "osint" -> onOsint?.invoke(s.v) ?: "недоступно"
         "battery_opt" -> run {
             runCatching {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

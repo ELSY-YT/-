@@ -88,7 +88,9 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 progress{width:100%;height:8px;accent-color:var(--acc)}
 .rsec{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:rgba(2,8,16,.6)}
 .rsec b{font-size:12px;letter-spacing:.06em;color:var(--acc)}.rsec .st2{float:right;font-size:11px;color:var(--dim)}
-.rsec .st2.bad{color:var(--bad)}.rsec ul{margin:6px 0 0;padding-left:16px;font-size:13px;word-break:break-word}
+.rsec .st2.bad{color:var(--bad)}
+.warn{color:var(--gold);font-size:13px;margin-top:6px}.okc{color:var(--ok)}.dq{font:12px ui-monospace,monospace;color:var(--acc2);word-break:break-all;margin:2px 0 6px}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:3px 0;border-bottom:1px dashed rgba(79,210,255,.12)}.kv span:first-child{color:var(--dim)}.rsec ul{margin:6px 0 0;padding-left:16px;font-size:13px;word-break:break-word}
 .new{border-color:var(--gold)}.new:before,.new:after{border-color:var(--gold)}
 </style>
 </head>
@@ -154,6 +156,10 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
     <!-- ===== settings ===== -->
     <!-- ===== 6.7: recon ===== -->
     <section class="tab" id="t-recon">
+      <div class="row" id="rcTabs" style="margin-top:4px">
+        <span class="chip on" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span>
+      </div>
+      <div class="rpane" id="rp-full">
       <div class="card">
         <h3>Recon · полный прогон</h3>
         <div class="dim">Домен, IP или адрес сайта. Только открытые источники и пассивные запросы: RDAP/WHOIS, DNS и почтовая защита, crt.sh, заголовки главной, Wayback, urlscan, ip-api, RIPEstat (BGP), Shodan InternetDB. Перед запуском Джарвис спросит «Продолжить?» — ответьте голосом «да».</div>
@@ -164,6 +170,44 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
         <div id="rcLive" class="dim mono" style="font-size:11.5px;margin-top:6px"></div>
       </div>
       <div id="rcRep"></div>
+      </div>
+
+      <!-- 6.8: three tools to help people -->
+      <div class="rpane" id="rp-phone" style="display:none">
+        <div class="card">
+          <h3>Номер</h3>
+          <div class="dim">Что это за номер: страна, регион по коду, тип, исходный оператор, часовой пояс, признаки мошенничества. Работает без сети. Владельца номера Джарвис не ищет.</div>
+          <input class="in" id="phN" placeholder="+44 20 7946 0958 или код +44" inputmode="tel" autocomplete="off" style="margin-top:10px">
+          <div class="row" style="margin-top:8px"><span class="chip" id="phBank">Звонили «из банка / полиции / Госуслуг»</span></div>
+          <div class="row" style="margin-top:8px"><button class="btn p" id="phGo">Проверить</button></div>
+        </div>
+        <div id="phOut"></div>
+      </div>
+
+      <div class="rpane" id="rp-dork" style="display:none">
+        <div class="card">
+          <h3>Дорки</h3>
+          <div class="warn">Используйте для своих сайтов или с разрешением владельца.</div>
+          <div class="dim" style="margin-top:6px">Поисковые запросы только по домену сайта. Запрос открывается в браузере, Джарвис сам ничего не ищет и не собирает.</div>
+          <input class="in" id="dkD" placeholder="example.com" autocomplete="off" autocapitalize="off" style="margin-top:10px">
+          <div class="row" style="margin-top:8px">
+            <span class="chip on" data-e="google">Google</span><span class="chip" data-e="yandex">Яндекс</span><span class="chip" data-e="duckduckgo">DuckDuckGo</span>
+          </div>
+          <div class="row" style="margin-top:8px"><button class="btn p" id="dkGo">Собрать запросы</button></div>
+        </div>
+        <div id="dkOut"></div>
+      </div>
+
+      <div class="rpane" id="rp-photo" style="display:none">
+        <div class="card">
+          <h3>Фото</h3>
+          <div class="warn">Не используйте для поиска людей по лицу.</div>
+          <div class="dim" style="margin-top:6px">Фото выбирается системным окном, доступа ко всей галерее не нужно. EXIF читается в телефоне, без сети. «Очистить метаданные» сохраняет копию без EXIF и геометки, оригинал не меняется.</div>
+          <div class="row" style="margin-top:10px"><button class="btn p" id="pfPick">Выбрать фото</button><button class="btn" id="pfPickClean">Убрать геометку</button></div>
+          <div id="pfMsg" class="dim" style="margin-top:8px"></div>
+        </div>
+        <div id="pfOut"></div>
+      </div>
     </section>
 
     <section class="tab" id="t-set">
@@ -273,6 +317,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + b.dataset.t));
   if (b.dataset.t === 'cmd') renderCmds();
   if (b.dataset.t === 'set') renderSettings();
+  if (b.dataset.t === 'recon' && !$('#pfOut').innerHTML) { try { const r = J.photoLast(); if (r) renderPhoto(JSON.parse(r)); } catch (e) {} }
   if (b.dataset.t === 'recon' && !$('#rcRep').innerHTML) { try { const r = J.reconLast(); if (r) renderReport(JSON.parse(r)); } catch (e) {} }
 });
 
@@ -335,6 +380,7 @@ window.onJ = function (s) {
     case 'perms': if ($('#t-set').classList.contains('on')) renderPerms(); camBadge(J.gestures && J.gestures()); break;
     case 'gestures': camBadge(e.on); break;
     case 'recon': onRecon(e); break;
+    case 'osint': onOsint(e); break;
   }
 };
 
@@ -495,6 +541,7 @@ $('#rcYes').onclick = () => J.listen();
 $('#rcMe').onclick = () => J.send('проверь меня');
 function onRecon(e) {
   const bar = $('#rcBar');
+  if (typeof rcPane === 'function' && e.ev !== 'saved') rcPane('full');
   switch (e.ev) {
     case 'ask': $('#rcT').value = e.target; $('#rcProg').textContent = 'Джарвис спрашивает: «' + e.q + '» Скажите «да».'; break;
     case 'start': bar.style.display = ''; bar.max = e.total || 1; bar.value = 0; $('#rcLive').innerHTML = ''; $('#rcRep').innerHTML = '';
@@ -519,6 +566,98 @@ function renderReport(r) {
   $('#rcSave').onclick = () => J.saveReport();
   $('#rcShare').onclick = () => J.shareReport();
 }
+// ---------- 6.8: Номер, Дорки, Фото ----------
+function rcPane(p) {
+  document.querySelectorAll('.rpane').forEach(x => x.style.display = x.id === 'rp-' + p ? '' : 'none');
+  document.querySelectorAll('#rcTabs .chip').forEach(c => c.classList.toggle('on', c.dataset.p === p));
+}
+document.querySelectorAll('#rcTabs .chip').forEach(c => c.onclick = () => rcPane(c.dataset.p));
+const kv = (k, v) => v ? '<div class="kv"><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>' : '';
+function onOsint(e) {
+  switch (e.ev) {
+    case 'phone': rcPane('phone'); if (e.data && e.data.input) $('#phN').value = e.data.input; renderPhone(e.data); break;
+    case 'dorks': rcPane('dork'); $('#dkD').value = e.data.domain; renderDorks(e.data); break;
+    case 'photo': rcPane('photo'); renderPhoto(e.data); break;
+    case 'cleanSaf': rcPane('photo'); $('#pfMsg').textContent = 'Нажмите «Очистить метаданные» и выберите, куда сохранить копию.'; break;
+    case 'cleaned': rcPane('photo');
+      $('#pfMsg').innerHTML = e.ok ? '<span class="okc">Копия без метаданных сохранена' + (e.where ? ' в ' + esc(e.where) : '') + '. Оригинал не тронут.</span>' : 'Не получилось сделать чистую копию.';
+      const sh = $('#pfShare'); if (sh) sh.style.display = e.ok ? '' : 'none'; break;
+  }
+}
+// ----- номер -----
+$('#phBank').onclick = () => $('#phBank').classList.toggle('on');
+$('#phGo').onclick = () => {
+  const n = $('#phN').value.trim(); if (!n) return;
+  try { renderPhone(JSON.parse(J.phoneCheck(n, $('#phBank').classList.contains('on')))); } catch (e) { $('#phOut').innerHTML = '<div class="card">Ошибка: ' + esc(e.message) + '</div>'; }
+};
+$('#phN').addEventListener('keydown', e => { if (e.key === 'Enter') $('#phGo').click(); });
+function renderPhone(d) {
+  if (!d) return;
+  if (!d.ok) { $('#phOut').innerHTML = '<div class="card"><div class="warn">' + esc(d.error === 'нет номера' ? 'Введите номер.' : d.error) + '</div></div>'; return; }
+  let h = '<div class="card"><h3>' + esc(d.codeOnly ? 'Код ' + d.e164 : d.international) + '</h3>';
+  h += kv('Страна', d.country) + kv('Регион', d.region);
+  if (!d.codeOnly) {
+    h += kv('Тип', d.type) + kv('Оператор', d.carrier ? d.carrier + ' (исходный)' : '') + kv('Часовой пояс', (d.timezones || []).join(', '))
+      + kv('Формат', d.valid ? 'корректный' : (d.possible ? 'возможный, но не по плану нумерации' : 'некорректный')) + kv('Национальный вид', d.national);
+    const hs = d.hints || [];
+    h += '<div class="rsec"><b>Похоже на мошенничество?</b><ul>' + (hs.length ? hs.map(x => '<li>' + esc(x) + '</li>').join('') : '<li>По формату признаков нет.</li>') +
+      (d.tip ? '<li>' + esc(d.tip) + '</li>' : '') + '</ul><div class="dim" style="margin-top:6px">' + esc(d.note) + '</div></div>';
+    const s = d.search || {};
+    h += '<label>Открыть в поиске отзывов</label><div class="row">' + Object.keys(s).map(k => '<button class="btn s phS" data-u="' + esc(s[k]) + '">' + esc(k) + '</button>').join('') + '</div>';
+    h += '<div class="dim" style="margin-top:6px">' + esc(d.carrierNote) + '.</div>';
+  }
+  $('#phOut').innerHTML = h + '</div>';
+  document.querySelectorAll('.phS').forEach(b => b.onclick = () => J.openExt(b.dataset.u));
+}
+// ----- дорки -----
+let dkEngine = 'google', dkData = null;
+document.querySelectorAll('#rp-dork [data-e]').forEach(c => c.onclick = () => {
+  dkEngine = c.dataset.e; document.querySelectorAll('#rp-dork [data-e]').forEach(x => x.classList.toggle('on', x === c));
+});
+$('#dkGo').onclick = () => {
+  const d = $('#dkD').value.trim(); if (!d) return;
+  try { renderDorks(JSON.parse(J.dorks(d))); } catch (e) {}
+};
+$('#dkD').addEventListener('keydown', e => { if (e.key === 'Enter') $('#dkGo').click(); });
+function renderDorks(d) {
+  if (!d) return;
+  if (d.error) { $('#dkOut').innerHTML = '<div class="card"><div class="warn">' + esc(d.error) + '</div></div>'; return; }
+  if (d.first) J.setPref('dorkWarned', 'true');
+  dkData = d;
+  let h = '<div class="card"><h3>' + esc(d.domain) + ' · ' + d.count + ' запросов</h3>' + (d.first ? '<div class="warn">' + esc(d.warn) + '</div>' : '');
+  d.groups.forEach(g => {
+    h += '<div class="rsec"><b>' + esc(g.name) + '</b>';
+    g.items.forEach(it => { h += '<div style="margin-top:6px"><div class="row" style="justify-content:space-between"><span>' + esc(it.title) + '</span><button class="btn s dkO" data-q="' + esc(it.q) + '">Открыть</button></div><div class="dq">' + esc(it.q) + '</div></div>'; });
+    h += '</div>';
+  });
+  $('#dkOut').innerHTML = h + '</div>';
+  document.querySelectorAll('.dkO').forEach(b => b.onclick = () => J.openExt(J.dorkUrl(dkEngine, b.dataset.q)));
+}
+// ----- фото -----
+$('#pfPick').onclick = () => J.pickPhoto('analyze');
+$('#pfPickClean').onclick = () => J.pickPhoto('clean');
+const LENS = [['Google Lens', 'https://lens.google.com/'], ['Яндекс Картинки', 'https://yandex.ru/images/'], ['Bing', 'https://www.bing.com/visualsearch'], ['TinEye', 'https://tineye.com/']];
+function renderPhoto(d) {
+  if (!d) return;
+  $('#pfMsg').textContent = '';
+  if (d.error) { $('#pfOut').innerHTML = '<div class="card"><div class="warn">' + esc(d.error) + '</div></div>'; return; }
+  let h = '<div class="card"><h3>' + esc(d.name) + '</h3>' + kv('Размер', d.w + ' × ' + d.h + ', ' + d.kb + ' КБ') + kv('Формат', d.mime);
+  const r = d.rows || {}; Object.keys(r).forEach(k => h += kv(k, r[k]));
+  if (d.gps) h += kv('GPS', d.gps.lat + ', ' + d.gps.lon) + '<div class="row" style="margin-top:8px"><button class="btn s" id="pfMap">📍 Открыть на карте</button></div>';
+  else h += '<div class="dim" style="margin-top:6px">' + esc(d.gpsNote) + '</div>';
+  if (!Object.keys(r).length && !d.gps) h += '<div class="dim" style="margin-top:6px">Метаданных камеры в файле нет.</div>';
+  h += '<div class="warn" style="margin-top:10px">' + esc(d.face) + '</div>';
+  h += '<div class="rsec"><b>Защита</b><div class="dim" style="margin:4px 0 8px">Копия без EXIF, GPS и XMP, чтобы фото можно было отправлять без геометки.</div><div class="row"><button class="btn p s" id="pfClean">🧹 Очистить метаданные</button><button class="btn s" id="pfShare" style="display:none">📤 Отправить копию</button></div></div>';
+  h += '<div class="rsec"><b>Поиск по картинке (места и предметы)</b><div class="dim" style="margin:4px 0 8px">Сайт откроется в браузере, фото загружаете вы сами. Можно отправить чистую копию в приложение Google или Яндекс кнопкой «Отправить копию».</div><div class="row">' +
+    LENS.map(x => '<button class="btn s pfL" data-u="' + x[1] + '">' + x[0] + '</button>').join('') + '</div></div>';
+  h += '<div class="rsec"><b>Где это снято: чек-лист</b><ul>' + (d.checklist || []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+  $('#pfOut').innerHTML = h + '</div>';
+  if (d.gps) $('#pfMap').onclick = () => J.openMap(d.gps.lat, d.gps.lon);
+  $('#pfClean').onclick = () => { $('#pfMsg').textContent = 'Делаю чистую копию…'; J.cleanPhoto(); };
+  $('#pfShare').onclick = () => J.shareClean();
+  document.querySelectorAll('.pfL').forEach(b => b.onclick = () => J.openExt(b.dataset.u));
+}
+
 $('#mySave').onclick = () => {
   const e = $('#myEmail').value.trim(), n = $('#myNick').value.trim().replace(/^@/, '');
   if (e && !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(e)) { $('#myOk').textContent = 'Почта записана с ошибкой.'; return; }

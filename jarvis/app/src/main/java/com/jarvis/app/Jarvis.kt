@@ -81,6 +81,7 @@ object Jarvis {
         actions.research = { kind, v -> when (kind) { "web" -> webAnswer(v); "full" -> fullRecon(v); "me" -> meCheck(); else -> recon(v) } }
         actions.onReconAsk = { t -> emit("recon", "ev" to "ask", "target" to t, "q" to FullRecon.ASK) }
         actions.onHelp = { emit("help") }
+        actions.onOsint = { v -> osint(v) }
         actions.onForeign = { line, phrase, lang -> foreign(line, phrase, lang) }
         actions.onSuggest = { step, question -> suggested = step; suggestedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
         // 6.3: hand gestures through the camera (on only by voice)
@@ -576,6 +577,74 @@ object Jarvis {
         o["urlscan"]?.let { val u = j(it); parts.add("публичных сканов ${u.optInt("total")}") }
         return if (parts.isEmpty()) "По $target ничего не нашлось, сэр. Подробности на экране."
         else "$target: " + parts.joinToString("; ") + ". Подробности на экране, сэр."
+    }
+
+    // ---------- 6.8: «Номер», «Дорки», «Фото» (no model: the text comes from the data) ----------
+
+    @Volatile private var lastPhone = ""
+
+    private fun osint(v: String): String {
+        val kind = v.substringBefore('|'); val rest = v.substringAfter('|', "")
+        when (kind) {
+            "phone" -> {
+                val flags = rest.substringBefore('|')
+                val num = rest.substringAfter('|', "").trim().ifEmpty { lastPhone }
+                val scam = "scam" in flags
+                if (num.isEmpty()) { actions.onAsk?.invoke(if (scam) "это мошенники" else "проверь номер", PhoneCheck.ASK_NUMBER) ?: say(PhoneCheck.ASK_NUMBER); return "спросил номер" }
+                val r = PhoneCheck.check(num, "bank" in flags, "code" in flags)
+                if (r.ok && !r.codeOnly) lastPhone = num
+                emit("tab", "t" to "recon")
+                emit("osint", "ev" to "phone", "data" to PhoneCheck.json(r))
+                say(PhoneCheck.speech(r, scam))
+                Trace.add("osint", "номер ${r.e164} ${r.typeCode} признаков ${r.signs.size}")
+                return "номер ${r.e164.ifEmpty { "?" }}"
+            }
+            "dorks" -> {
+                if (rest.isEmpty()) { actions.onAsk?.invoke("дорки для", Dorks.ASK) ?: say(Dorks.ASK); return "спросил домен" }
+                val first = !prefs.dorkWarned
+                if (first) prefs.set("dorkWarned", "true")
+                emit("tab", "t" to "recon")
+                emit("osint", "ev" to "dorks", "data" to Dorks.json(rest))
+                say(Dorks.speech(rest, first))
+                return "дорки для $rest"
+            }
+            "photo" -> {
+                val mode = if (rest == "clean") "clean" else "analyze"
+                val ok = runCatching {
+                    app.startActivity(Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_PHOTO, mode)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)); true
+                }.getOrDefault(false)
+                say(if (ok) PhotoMeta.PICK_SAY else "Не удалось открыть выбор фото. Откройте Recon, вкладку «Фото».")
+                return "выбор фото: $mode"
+            }
+        }
+        return "неизвестно"
+    }
+
+    /** 6.8: a photo came from the picker. Reads EXIF offline; «убери геометку» also saves a clean copy. */
+    fun photoPicked(uri: android.net.Uri, mode: String) {
+        val r = runCatching { PhotoTool.analyze(app, uri) }.getOrElse { JSONObject().put("error", "Не удалось прочитать фото.") }
+        emit("tab", "t" to "recon")
+        emit("osint", "ev" to "photo", "data" to r)
+        if (r.has("error")) { say(r.optString("error")); return }
+        if (mode == "clean") { photoClean(); return }
+        say(PhotoMeta.speech(r.optInt("w"), r.optInt("h"), r.optString("date"), r.optString("camera"), !r.isNull("gps")))
+    }
+
+    /** Saves a copy without metadata to Pictures/Jarvis (Android 10+). The original stays as it was. Returns the line for the log. */
+    fun photoClean(): String {
+        val u = PhotoTool.current ?: run { say("Сначала выберите фото, сэр."); return "нет фото" }
+        if (Build.VERSION.SDK_INT < 29) { emit("osint", "ev" to "cleanSaf"); say("Нажмите «Очистить метаданные» на экране и выберите, куда сохранить копию."); return "нужен выбор места" }
+        val data = runCatching { PhotoTool.cleanBytes(app, u) }.getOrNull()
+            ?: run { emit("osint", "ev" to "cleaned", "ok" to false); say("Не получилось прочитать фото, сэр."); return "ошибка очистки" }
+        val saved = runCatching { PhotoTool.saveClean(app, data) }.getOrNull()
+        if (saved == null) { emit("osint", "ev" to "cleaned", "ok" to false); say("Не получилось сохранить чистую копию, сэр."); return "ошибка очистки" }
+        val clean = PhotoTool.verify(app, saved)
+        emit("osint", "ev" to "cleaned", "ok" to clean, "where" to "Pictures/Jarvis", "kb" to data.size / 1024)
+        say(if (clean) "Сохранил копию без метаданных и геометки в Pictures/Jarvis. Оригинал не тронут. Отправляйте копию."
+            else "Копию сохранил, но проверка нашла остатки метаданных. Лучше не отправляйте её, сэр.")
+        Trace.add("osint", "чистая копия ${data.size / 1024} КБ, проверка ${if (clean) "ок" else "нет"}")
+        return "чистая копия"
     }
 
     /** The new command shown on screen was confirmed (maybe edited) by the button. */

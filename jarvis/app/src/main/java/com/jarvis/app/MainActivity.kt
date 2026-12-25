@@ -27,6 +27,9 @@ class MainActivity : Activity() {
     companion object {
         private const val PICK_MODEL = 2
         private const val SAVE_REPORT = 3
+        private const val PICK_PHOTO = 4
+        private const val SAVE_CLEAN = 5
+        const val EXTRA_PHOTO = "photo"                         // 6.8: «разбери фото» / «убери геометку»: open the photo picker here
         private const val REQ_MIC = 10
         @Volatile var visible = false
         /** 6.3: the app is on screen (started, maybe under a dialog); gestures turn off when it is not. */
@@ -48,6 +51,8 @@ class MainActivity : Activity() {
     private var mode = 0                   // 0 = the user asked, 1 = the one retry after «не расслышал», 2 = a follow-up after an answer
     private var lastPartial = ""
     private var resumed = false
+    private var photoMode = "analyze"
+    @Volatile private var cleanPending: ByteArray? = null
     private var voiceAt = 0L               // when the last command came from this mic: then the follow-up listens here
     private val followPoll = object : Runnable {
         override fun run() {
@@ -98,6 +103,7 @@ class MainActivity : Activity() {
             else requestPermissions(arrayOf(p), REQ_RUNTIME)
             return
         }
+        i?.getStringExtra(EXTRA_PHOTO)?.let { m -> i.removeExtra(EXTRA_PHOTO); pickPhoto(m); return }
         if (i?.action == ACTION_COMMANDS) { if (pageReady) event("tab", "t" to "cmd") else tabWhenReady = "cmd"; return }
         val wantListen = i?.getBooleanExtra(EXTRA_LISTEN, false) == true || i?.action == ACTION_LISTEN ||
             i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND
@@ -229,10 +235,32 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == PICK_MODEL && resultCode == RESULT_OK && uri != null) Jarvis.models.import(contentResolver, uri)
+        if (requestCode == PICK_PHOTO && resultCode == RESULT_OK && uri != null) { val m = photoMode; Thread { Jarvis.photoPicked(uri, m) }.start() }
+        if (requestCode == SAVE_CLEAN) {
+            val data = cleanPending; cleanPending = null
+            val ok = resultCode == RESULT_OK && uri != null && data != null &&
+                runCatching { contentResolver.openOutputStream(uri)?.use { it.write(data) } != null }.getOrDefault(false)
+            if (ok) PhotoTool.cleanUri = uri
+            event("osint", "ev" to "cleaned", "ok" to ok, "where" to "выбранную папку")
+        }
         // 6.7: «Сохранить отчёт»: the Markdown goes where the user chose (Загрузки by default)
         if (requestCode == SAVE_REPORT && resultCode == RESULT_OK && uri != null) {
             val ok = runCatching { contentResolver.openOutputStream(uri)?.use { it.write((Jarvis.reportMarkdown() ?: "").toByteArray()) } != null }.getOrDefault(false)
             event("recon", "ev" to "saved", "ok" to ok)
+        }
+    }
+
+    /** 6.8: the system photo picker (no gallery permission); older phones get the document picker for images. */
+    private fun pickPhoto(mode: String) {
+        photoMode = if (mode == "clean") "clean" else "analyze"
+        val picker = Build.VERSION.SDK_INT >= 33 ||
+            (Build.VERSION.SDK_INT >= 30 && android.os.ext.SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)
+        val i = if (picker) Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+            else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        runCatching {
+            @Suppress("DEPRECATION") startActivityForResult(i, PICK_PHOTO)
+        }.onFailure {
+            runCatching { @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), PICK_PHOTO) }
         }
     }
 
@@ -350,6 +378,53 @@ class MainActivity : Activity() {
             runCatching {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, Jarvis.reportName()).putExtra(Intent.EXTRA_TEXT, md), "Поделиться отчётом"))
+            }
+        }
+
+        // 6.8: «Номер», «Дорки», «Фото» in Recon
+        @JavascriptInterface fun phoneCheck(num: String, bank: Boolean): String {
+            val d = num.replace(Regex("[^0-9]"), "")
+            return PhoneCheck.json(PhoneCheck.check(num, bank, codeAsk = !num.trim().startsWith("+") && d.length <= 5)).toString()
+        }
+        @JavascriptInterface fun dorks(domain: String): String {
+            val d = Dorks.target(domain) ?: return JSONObject().put("error", Dorks.ONLY_DOMAIN).toString()
+            return Dorks.json(d).put("first", !Jarvis.prefs.dorkWarned).toString()
+        }
+        @JavascriptInterface fun dorkUrl(engine: String, q: String): String = Dorks.url(engine, q)
+        @JavascriptInterface fun openExt(url: String) = runOnUiThread {
+            if (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("geo:"))
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        }
+        @JavascriptInterface fun openMap(lat: String, lon: String) = runOnUiThread {
+            val la = lat.toDoubleOrNull() ?: return@runOnUiThread; val lo = lon.toDoubleOrNull() ?: return@runOnUiThread
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$la,$lo?q=$la,$lo(Фото)"))) }.onFailure {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$la,$lo"))) }
+            }
+        }
+        @JavascriptInterface fun pickPhoto(mode: String) = runOnUiThread { this@MainActivity.pickPhoto(mode) }
+        @JavascriptInterface fun photoLast(): String = PhotoTool.last?.toString() ?: ""
+        @JavascriptInterface fun cleanPhoto() {
+            val u = PhotoTool.current ?: return
+            if (Build.VERSION.SDK_INT >= 29) { Thread { Jarvis.photoClean() }.start(); return }
+            Thread {
+                val data = runCatching { PhotoTool.cleanBytes(this@MainActivity, u) }.getOrNull()
+                runOnUiThread {
+                    if (data == null) { event("osint", "ev" to "cleaned", "ok" to false); return@runOnUiThread }
+                    cleanPending = data
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("image/jpeg").putExtra(Intent.EXTRA_TITLE, PhotoTool.cleanName()), SAVE_CLEAN)
+                    }
+                }
+            }.start()
+        }
+        /** Only on the user's tap: the clean copy into the system share sheet (Google Lens, Яндекс, messengers). */
+        @JavascriptInterface fun shareClean() = runOnUiThread {
+            val u = PhotoTool.cleanUri ?: return@runOnUiThread
+            runCatching {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, u)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Отправить чистую копию"))
             }
         }
 
