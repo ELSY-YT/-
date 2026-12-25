@@ -146,6 +146,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "weather" -> weather(s.v).also(say)
         "translate" -> translate(s.v)
         "news" -> news(s.v)
+        "sos" -> sos(s.v)
         "battery_opt" -> run {
             runCatching {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -592,6 +593,29 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     }
 
     /** 6.4: headlines from public RSS (Lenta, TASS). The last set is cached for offline. */
+    private fun sos(v: String): String {
+        when {
+            v == "on" -> {
+                val ok = Sos.start(ctx)
+                return (if (ok) "Мигаю фонариком: три коротких, три длинных, три коротких. Скажите «стоп», чтобы остановить." else "Не получилось: нет вспышки или её занимает камера.").also(say)
+            }
+            v == "off" -> { Sos.stop(ctx); return "Сигнал выключен.".also(say) }
+            v.startsWith("dial:") -> {
+                val n = v.substring(5)
+                val q = "Набрать ${n}, вызвать ${Sos.who(n)}? Скажите «да». Нажать вызов нужно будет вам."
+                onSuggest?.invoke(Step("sos", "dialyes:$n"), q) ?: say(q); return "спросил: набрать $n"
+            }
+            v.startsWith("dialyes:") -> {
+                val n = v.substring(8)
+                return runCatching {
+                    ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$n")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Номер $n набран на экране. Нажмите зелёную кнопку вызова."
+                }.getOrDefault("Не удалось открыть набор номера.").also(say)
+            }
+        }
+        return "неизвестное действие"
+    }
+
     private fun news(v: String): String {
         val n = v.toIntOrNull() ?: 5
         val file = File(ctx.filesDir, "news.json")

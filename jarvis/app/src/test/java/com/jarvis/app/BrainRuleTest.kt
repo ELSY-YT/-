@@ -681,6 +681,18 @@ class BrainRuleTest {
         assertTrue(FindPhone.isOff("нашёл")); assertTrue(!FindPhone.isOff("привет"))
     }
 
+    @Test fun sos_voice() {
+        assertEquals(Step("sos", "on"), brain.rule("сос"))
+        assertEquals(Step("sos", "on"), brain.rule("мигай фонариком"))
+        assertEquals(Step("sos", "dial:112"), brain.rule("экстренный вызов"))
+        assertEquals(Step("sos", "dial:103"), brain.rule("вызови скорую"))
+        assertEquals(Step("sos", "dial:102"), brain.rule("вызови полицию"))
+        assertEquals("dial:101", Sos.parse("вызови пожарных"))
+        assertNull(Sos.parse("позвони маме"))
+        assertTrue(brain.rule("включи фонарик")?.a == "flashlight")
+        assertEquals(true to 1, Sos.PATTERN.first()); assertEquals(false to 4, Sos.PATTERN.last())
+    }
+
     @Test fun window_choice() {
         assertEquals("window", WindowChoice.pick(true, true, false, false))
         assertEquals("lock", WindowChoice.pick(true, true, false, true))
