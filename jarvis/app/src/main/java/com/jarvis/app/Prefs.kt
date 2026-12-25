@@ -23,6 +23,9 @@ class Prefs(private val file: File) {
     var followUp = true                    // after an answer, listen a few seconds for a follow-up without the wake word
     var idleMin = 10                       // free the model from RAM after N idle minutes, 0 = keep it
     var routines = true                    // «доброе утро» / «спокойной ночи» give a short summary
+    var overlay = true                     // 6.2: answer in a floating window (needs «Поверх других окон»)
+    var overlayAsked = false
+    var batteryAsked = false
     var nightDim = false                   // «спокойной ночи» also turns the brightness down
 
     init { load() }
@@ -40,6 +43,7 @@ class Prefs(private val file: File) {
             wake = o.optBoolean("wake", wake); readNotifs = o.optBoolean("readNotifs", readNotifs)
             followUp = o.optBoolean("followUp", followUp); idleMin = o.optInt("idleMin", idleMin).coerceIn(0, 240)
             routines = o.optBoolean("routines", routines); nightDim = o.optBoolean("nightDim", nightDim)
+            overlay = o.optBoolean("overlay", overlay); overlayAsked = o.optBoolean("overlayAsked", overlayAsked); batteryAsked = o.optBoolean("batteryAsked", batteryAsked)
         }
     }
 
@@ -48,6 +52,7 @@ class Prefs(private val file: File) {
         .put("voicePitch", voicePitch.toDouble()).put("voiceRate", voiceRate.toDouble()).put("voiceName", voiceName)
         .put("ttsEngine", ttsEngine).put("sir", sir).put("wake", wake).put("readNotifs", readNotifs)
         .put("followUp", followUp).put("idleMin", idleMin).put("routines", routines).put("nightDim", nightDim)
+        .put("overlay", overlay).put("overlayAsked", overlayAsked).put("batteryAsked", batteryAsked)
 
     @Synchronized fun save() { file.parentFile?.mkdirs(); file.writeText(toJson().toString(1)) }
 
@@ -73,6 +78,9 @@ class Prefs(private val file: File) {
             "idleMin" -> value.toIntOrNull()?.let { idleMin = it.coerceIn(0, 240) }
             "routines" -> routines = value == "true"
             "nightDim" -> nightDim = value == "true"
+            "overlay" -> overlay = value == "true"
+            "overlayAsked" -> overlayAsked = value == "true"
+            "batteryAsked" -> batteryAsked = value == "true"
         }
         save()
     }

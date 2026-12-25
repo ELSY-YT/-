@@ -8,7 +8,7 @@
         android:shortcutShortLabel="@string/sc_listen">
         <intent
             android:action="com.jarvis.app.LISTEN"
-            android:targetClass="com.jarvis.app.MainActivity"
+            android:targetClass="com.jarvis.app.QuickActivity"
             android:targetPackage="com.jarvis.app" />
     </shortcut>
     <shortcut

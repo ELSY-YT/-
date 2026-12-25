@@ -35,7 +35,19 @@ class WakeService : Service() {
 
         fun start(ctx: Context) {
             if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-            runCatching { ctx.startForegroundService(Intent(ctx, WakeService::class.java)) }
+            if (runCatching { ctx.startForegroundService(Intent(ctx, WakeService::class.java)) }.isFailure) needTap(ctx)
+        }
+
+        /** Android 14+ does not let a microphone service start from the background: ask for one tap instead of crashing. */
+        fun needTap(ctx: Context) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+                val open = PendingIntent.getActivity(ctx, 5, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                nm.notify(9, Notification.Builder(ctx, "jarvis").setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle("Джарвис не слышит слово «Джарвис»").setContentText("Нажмите, чтобы снова включить прослушивание")
+                    .setContentIntent(open).setAutoCancel(true).build())
+            }
         }
         fun stop(ctx: Context) { runCatching { ctx.stopService(Intent(ctx, WakeService::class.java)) } }
 
@@ -52,6 +64,7 @@ class WakeService : Service() {
     private var armedUntil = 0L
     private var lastPartial = ""
     private var muted = false
+    private var errStreak = 0
     private lateinit var am: AudioManager
     private val loop = Runnable { cycle() }
 
@@ -65,12 +78,14 @@ class WakeService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTE_ID, note())
         }.isSuccess
-        if (!ok) { stopSelf(); return }
+        if (!ok) { needTap(this); stopSelf(); return }
         running = true; inst = this
+        (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(9)
+        Jarvis.offerBattery(this)
         next(500)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         running = false; inst = null
@@ -127,8 +142,8 @@ class WakeService : Service() {
         for (t in list) {
             val m = WORD.find(t) ?: continue
             val rest = m.groupValues[1].trim()
-            if (rest.isBlank()) { armedUntil = now + 8000; Jarvis.say("Слушаю.") }
-            else { armedUntil = 0; Jarvis.handle(rest) }
+            if (rest.isBlank()) { armedUntil = now + 8000; Overlay.onWake(this, ""); Jarvis.say("Слушаю.") }
+            else { armedUntil = 0; Overlay.onWake(this, rest); Jarvis.handle(rest) }
             return
         }
         if (now < armedUntil && list.isNotEmpty()) { armedUntil = 0; Jarvis.handle(list[0]) }
@@ -147,6 +162,7 @@ class WakeService : Service() {
         override fun onError(error: Int) {
             unmute()
             if (!running) return
+            if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { if (++errStreak >= 4) { errStreak = 0; runCatching { rec?.destroy() }; rec = null } }
             when (error) {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopSelf()
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
@@ -163,7 +179,7 @@ class WakeService : Service() {
             }
         }
         override fun onResults(results: Bundle?) {
-            unmute()
+            unmute(); errStreak = 0
             heard(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: emptyList())
             next(400)
         }

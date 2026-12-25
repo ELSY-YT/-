@@ -34,7 +34,19 @@ object Jarvis {
     @Volatile var busy = false; private set
     @Volatile private var pending: UserCommand? = null      // a new command waiting for "да"
     var listener: ((JSONObject) -> Unit)? = null
+    /** 6.2: the floating window / light screen also gets every event. */
+    @Volatile var overlayHook: ((JSONObject) -> Unit)? = null
     fun forgetChat() = brain.forget()
+
+    /** 6.2: the first time the wake-word service runs, offer to leave battery optimization; only «да» opens the system dialog. */
+    fun offerBattery(ctx: Context) {
+        if (prefs.batteryAsked) return
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        if (Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(ctx.packageName)) return
+        prefs.set("batteryAsked", "true")
+        suggested = Step("battery_opt", ""); suggestedAt = android.os.SystemClock.elapsedRealtime()
+        say("Сэр, чтобы я не засыпал в фоне и слышал слово «Джарвис», лучше исключить меня из экономии батареи. Открыть настройку? Скажите «да».")
+    }
 
     private const val CH = "jarvis"
     private const val NOTE_ID = 7
@@ -208,6 +220,7 @@ object Jarvis {
         val o = JSONObject().put("type", type)
         for ((k, v) in kv) o.put(k, v)
         listener?.invoke(o)
+        overlayHook?.invoke(o)
     }
 
     @Volatile private var lastSaid = ""
@@ -261,6 +274,7 @@ object Jarvis {
             val c = brain.sane(brain.calmPart(s))
             if (c.isBlank() || actions.stopped) return
             spoke = true
+            emit("say_part", "text" to c)
             if (prefs.speak && ttsReady) tts?.speak(c, TextToSpeech.QUEUE_ADD, null, "s" + System.nanoTime())
         }
         val raw = llm().chatStream(prompt, maxTokens) { full ->

@@ -670,4 +670,13 @@ class BrainRuleTest {
         assertTrue(brain.rule("где мои ключи")?.a != "findphone")
         assertTrue(FindPhone.isOff("нашёл")); assertTrue(!FindPhone.isOff("привет"))
     }
+
+    @Test fun window_choice() {
+        assertEquals("window", WindowChoice.pick(true, true, false, false))
+        assertEquals("lock", WindowChoice.pick(true, true, false, true))
+        assertEquals("app", WindowChoice.pick(true, true, true, false))     // the app is on screen
+        assertEquals("app", WindowChoice.pick(true, false, false, false))   // no permission: the old behaviour
+        assertEquals("app", WindowChoice.pick(false, true, false, false))   // switch off
+        assertTrue(WindowChoice.compact(true)); assertTrue(!WindowChoice.compact(false))
+    }
 }

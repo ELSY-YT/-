@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PICK_MODEL = 2
         private const val REQ_MIC = 10
+        @Volatile var visible = false
         const val EXTRA_LISTEN = "listen"
         const val EXTRA_PERM = "perm"                           // a command needs a runtime permission: ask it here
         private const val REQ_RUNTIME = 20
@@ -227,9 +228,12 @@ class MainActivity : Activity() {
         if (requestCode == PICK_MODEL && resultCode == RESULT_OK && uri != null) Jarvis.models.import(contentResolver, uri)
     }
 
-    override fun onResume() { super.onResume(); resumed = true; event("perms") }
+    override fun onResume() {
+        super.onResume(); resumed = true; visible = true; Overlay.hide(); event("perms")
+        if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this)
+    }
 
-    override fun onPause() { resumed = false; web.removeCallbacks(followPoll); super.onPause() }
+    override fun onPause() { resumed = false; visible = false; web.removeCallbacks(followPoll); super.onPause() }
 
     /** After a spoken answer to a voice question: listen once more without a tap (Settings → Поведение). */
     private fun startFollowPoll() {
@@ -321,6 +325,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun setPref(key: String, value: String) {
             Jarvis.prefs.set(key, value)
             if (key == "ttsEngine") Jarvis.initTts() else if (key.startsWith("voice")) Jarvis.applyVoice()
+            if (key == "overlay" && value == "true") runOnUiThread { if (!Overlay.granted(this@MainActivity)) Overlay.askPermission(this@MainActivity) }
             if (key == "wake") runOnUiThread {
                 if (value != "true") WakeService.stop(this@MainActivity)
                 else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -375,7 +380,7 @@ class JarvisTile : TileService() {
     override fun onClick() { if (isLocked) unlockAndRun { go() } else go() }
 
     private fun go() {
-        val i = Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_LISTEN, true)
+        val i = Intent(this, QuickActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

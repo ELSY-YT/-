@@ -5,4 +5,11 @@
         <item name="android:statusBarColor">#05080f</item>
         <item name="android:navigationBarColor">#05080f</item>
     </style>
+    <style name="QuickTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

@@ -181,13 +181,16 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, "android.intent.action.QUICKBOOT_POWERON"))
             runCatching { Reminders.restore(context.applicationContext) }
+        // 6.2: the wake word comes back after a reboot (Android 14 may refuse a microphone service from here: then a tap on the notification)
+        if (intent.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, "android.intent.action.QUICKBOOT_POWERON"))
+            runCatching { if (Prefs(java.io.File(context.filesDir, "prefs.json")).wake) WakeService.start(context.applicationContext) }
     }
 }
 
 /** Home screen widget: one microphone button that starts listening. */
 class JarvisWidget : android.appwidget.AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: android.appwidget.AppWidgetManager, ids: IntArray) {
-        val i = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_LISTEN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val i = Intent(context, QuickActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val p = PendingIntent.getActivity(context, 20, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val v = android.widget.RemoteViews(context.packageName, R.layout.widget_mic)
         v.setOnClickPendingIntent(R.id.w_root, p)

@@ -143,6 +143,12 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "fx" -> fx(s.v).also(say)
         "weather" -> weather(s.v).also(say)
         "translate" -> translate(s.v)
+        "battery_opt" -> run {
+            runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "Открыл настройку, подтвердите там."
+            }.getOrDefault("Не удалось открыть настройку батареи.")
+        }.also(say)
         "findphone" -> run { FindPhone.start(ctx); "Сигнал включён. Скажите «стоп», когда найдёте." }.also(say)
         "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
