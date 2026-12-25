@@ -1506,6 +1506,7 @@ ${actionList()}${commandList()}"""
     private fun ruleCore(clause0: String): Step? {
         val clause = tidy(clause0)
         val t0 = norm(clause)
+        if (FindPhone.matches(t0)) return Step("findphone", "on")
         // «напомни, где ключи» / «где мои ключи»: the user's own memory, before reminders take «напомни»
         memAsk(t0)?.let { return it }
         shopStep(t0)?.let { return it }

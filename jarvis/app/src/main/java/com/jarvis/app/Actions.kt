@@ -143,6 +143,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "fx" -> fx(s.v).also(say)
         "weather" -> weather(s.v).also(say)
         "translate" -> translate(s.v)
+        "findphone" -> { FindPhone.start(ctx); "Сигнал включён. Скажите «стоп», когда найдёте." }.also(say)
         "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
     }

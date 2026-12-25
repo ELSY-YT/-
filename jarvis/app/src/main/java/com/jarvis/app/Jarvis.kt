@@ -286,6 +286,7 @@ object Jarvis {
         Trace.add("heard", t)
         // "Джарвис, хватит", "замолчи, пожалуйста" count too
         val nq = runCatching { Brain.norm(brain.tidy(brain.clean(t))) }.getOrDefault(Brain.norm(t)).trim()
+        if (FindPhone.active && FindPhone.isOff(nq)) { FindPhone.stop(null); emit("user", "text" to t); say("Сигнал выключен."); return }
         if (nq in STOP && busy) { emit("user", "text" to t); stop(); return }
         if (nq in SHUT || (nq in STOP && speaking())) { runCatching { tts?.stop() }; emit("user", "text" to t); return }
         if (nq in REPEAT && !busy) {

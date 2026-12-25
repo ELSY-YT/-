@@ -663,4 +663,11 @@ class BrainRuleTest {
             "круг круг", "сколько в", "сколько мегабайт в", "км ч", "100 км ч в", "автоповорот вкл выкл", "что у меня", "прочитай 99 уведомлений")
         for (s in junk) { brain.rule(s); brain.split(s); brain.resolveAsk("ответь ей", s); brain.convert(s) }
     }
+
+    @Test fun find_phone() {
+        assertEquals(Step("findphone", "on"), brain.rule("где ты"))
+        assertEquals(Step("findphone", "on"), brain.rule("найди телефон"))
+        assertTrue(brain.rule("где мои ключи")?.a != "findphone")
+        assertTrue(FindPhone.isOff("нашёл")); assertTrue(!FindPhone.isOff("привет"))
+    }
 }
