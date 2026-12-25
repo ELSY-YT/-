@@ -329,7 +329,7 @@ class BrainRuleTest {
         assertEquals(Step("translate", "ru|hello"), brain.rule("как по-русски hello"))
         assertEquals(Step("translate", "es|я люблю тебя"), brain.rule("переведи я люблю тебя на испанский"))
         assertTrue(brain.rule("как дела")?.a != "translate")
-        assertEquals("en", Translate.source("привет", "en")); assertEquals("en", Translate.source("hello", "ru"))
+        assertEquals("ru", Translate.source("привет", "en")); assertEquals("en", Translate.source("hello", "ru"))
         assertEquals("По-английски: Hello.", Translate.say("en", "Hello"))
     }
 
