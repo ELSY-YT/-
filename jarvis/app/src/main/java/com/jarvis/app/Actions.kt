@@ -145,6 +145,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "fx" -> fx(s.v).also(say)
         "weather" -> weather(s.v).also(say)
         "translate" -> translate(s.v)
+        "news" -> news(s.v)
         "battery_opt" -> run {
             runCatching {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -588,6 +589,31 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         val line = Translate.say(tgt, out)
         if (tgt == "ru") say(line) else { onForeign?.let { f -> f(line, out, tgt) } ?: say(line) }
         return line
+    }
+
+    /** 6.4: headlines from public RSS (Lenta, TASS). The last set is cached for offline. */
+    private fun news(v: String): String {
+        val n = v.toIntOrNull() ?: 5
+        val file = File(ctx.filesDir, "news.json")
+        var items: List<String> = emptyList(); var net = false
+        for (u in News.FEEDS) {
+            val r = runCatching {
+                val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 7000; c.setRequestProperty("User-Agent", "Jarvis/6.4")
+                News.titles(c.inputStream.bufferedReader().readText(), 8)
+            }
+            if (r.isSuccess) { net = true; items = r.getOrThrow(); if (items.isNotEmpty()) break }
+        }
+        if (items.isNotEmpty()) {
+            runCatching { file.writeText(JSONObject().put("t", java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale("ru")).format(java.util.Date())).put("i", org.json.JSONArray(items)).toString()) }
+            val line = News.say(items.take(n)); say(line); return line
+        }
+        val old = runCatching { JSONObject(file.readText()) }.getOrNull()
+        if (!net && old != null) {
+            val a = old.getJSONArray("i"); val line = News.say((0 until a.length()).map { a.getString(it) }.take(n), "на " + old.optString("t"))
+            say(line); return line
+        }
+        say(if (net) "Не получилось получить новости, сэр." else "Для новостей нужен интернет, сэр."); return "нет новостей"
     }
 
     private fun shopDo(v: String): String {

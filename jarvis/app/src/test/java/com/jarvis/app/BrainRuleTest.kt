@@ -322,6 +322,16 @@ class BrainRuleTest {
         assertTrue(Weather.say("rain:дождь", 1, "", 0.0, 0.0, 3, 0.0, 1.0, -3.0, 61, 80, "").startsWith("Да, завтра"))
     }
 
+    @Test fun news_voice() {
+        assertEquals(Step("news", "5"), brain.rule("новости"))
+        assertEquals(Step("news", "3"), brain.rule("последние 3 новости"))
+        assertEquals(Step("news", "5"), brain.rule("что нового в мире"))
+        assertTrue(brain.rule("что нового в телеграме")?.a != "news")
+        val xml = "<rss><channel><title>Лента</title><item><title><![CDATA[Первая &quot;важная&quot; новость дня]]></title></item><item><title>Вторая новость дня</title></item></channel></rss>"
+        assertEquals(listOf("Первая \"важная\" новость дня", "Вторая новость дня"), News.titles(xml, 5))
+        assertEquals("Главное, сэр. 1. Вторая новость дня.", News.say(listOf("Вторая новость дня")))
+    }
+
     @Test fun translate_voice() {
         assertEquals(Step("translate", "en|где вокзал"), brain.rule("как по-английски где вокзал"))
         assertEquals(Step("translate", "de|спасибо"), brain.rule("переведи на немецкий спасибо"))
