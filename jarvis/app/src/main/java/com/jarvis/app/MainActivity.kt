@@ -26,6 +26,7 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     companion object {
         private const val PICK_MODEL = 2
+        private const val SAVE_REPORT = 3
         private const val REQ_MIC = 10
         @Volatile var visible = false
         /** 6.3: the app is on screen (started, maybe under a dialog); gestures turn off when it is not. */
@@ -228,6 +229,11 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == PICK_MODEL && resultCode == RESULT_OK && uri != null) Jarvis.models.import(contentResolver, uri)
+        // 6.7: «Сохранить отчёт»: the Markdown goes where the user chose (Загрузки by default)
+        if (requestCode == SAVE_REPORT && resultCode == RESULT_OK && uri != null) {
+            val ok = runCatching { contentResolver.openOutputStream(uri)?.use { it.write((Jarvis.reportMarkdown() ?: "").toByteArray()) } != null }.getOrDefault(false)
+            event("recon", "ev" to "saved", "ok" to ok)
+        }
     }
 
     override fun onResume() {
@@ -326,6 +332,24 @@ class MainActivity : Activity() {
             runCatching {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, "Джарвис: журнал").putExtra(Intent.EXTRA_TEXT, traceText()), "Отправить лог"))
+            }
+        }
+
+        // 6.7: the Recon screen
+        @JavascriptInterface fun reconLast(): String = Jarvis.reconLast()?.toString() ?: ""
+        @JavascriptInterface fun saveReport() = runOnUiThread {
+            if (Jarvis.reportMarkdown() == null) return@runOnUiThread
+            runCatching {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/markdown").putExtra(Intent.EXTRA_TITLE, Jarvis.reportName()), SAVE_REPORT)
+            }.onFailure { shareReport() }
+        }
+        @JavascriptInterface fun shareReport() = runOnUiThread {
+            val md = Jarvis.reportMarkdown() ?: return@runOnUiThread
+            runCatching {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, Jarvis.reportName()).putExtra(Intent.EXTRA_TEXT, md), "Поделиться отчётом"))
             }
         }
 

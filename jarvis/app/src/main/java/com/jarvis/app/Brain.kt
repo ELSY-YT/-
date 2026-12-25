@@ -278,7 +278,7 @@ class Brain(private val store: CommandStore) {
                 "2 гектара в сотки", "50 квадратных метров в квадратные футы", "сколько мегабайт в гигабайте", "3 литра в галлоны", "сколько минут в 2 часах"),
             "Жесты (камера): ладонь — пауза, большой палец вверх — да, вниз — нет, кулак — стоп, указательный вверх — следующий трек" to listOf("Джарвис, жесты", "включи жесты", "выключи жесты"),
             "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь", "поставь таймер (спрошу, на сколько)"),
-            "Разведка (нужен интернет)" to listOf("whois example.com", "проверь почту name@mail.ru", "поддомены example.com"),
+            "Разведка (нужен интернет)" to listOf("полный разбор example.com", "разбор айпи 8.8.8.8", "проверь меня", "whois example.com", "поддомены example.com"),
         )
 
         const val HELP_SAY = "Без модели я умею: время, таймеры, будильники и напоминания, уведомления и ответы на них, календарь, звонки, звук, яркость и быстрые настройки, музыку, маршруты, сообщения, заметки, свою память, буфер обмена, единицы и калькулятор. Можно две команды через «и». Полный список на экране."
@@ -1519,6 +1519,13 @@ ${actionList()}${commandList()}"""
         News.parse(t0)?.let { return Step("news", it) }
         Sos.parse(t0)?.let { return Step("sos", it) }
         Drive.parse(t0)?.let { return Step("drive", it) }
+        // 6.7: «полный разбор example.com», «разбор айпи …», «проверь сайт …», «проверь меня» (only the user's own saved data)
+        FullRecon.parse(clause)?.let { return when (it) {
+            "me" -> Step("recon_me", "")
+            "meonly" -> Step("say", FullRecon.ME_ONLY)
+            "notinfra" -> Step("say", FullRecon.NOT_INFRA)
+            else -> Step("recon_full", "ask:$it")
+        } }
         // reminders first: their text may hold any words ("напомни через час проверить почту")
         if (Regex("^(?:покажи |прочитай |назови |озвучь )?(?:мои |все )?напоминания$|^какие (?:у меня )?(?:есть )?напоминания$|^есть (?:ли )?напоминания$").matches(t0)) return Step("reminders", "list")
         if (Regex("^(?:отмени|удали|убери|сбрось|очисти|выключи) (?:мои |все )?(?:мои |все )?напоминани[ея]$").matches(t0)) return Step("reminders", "cancel")

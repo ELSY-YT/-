@@ -34,6 +34,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var onHelp: (() -> Unit)? = null
     /** Set by Jarvis: a close-but-not-sure match. Jarvis asks the question and runs the step on «да». */
     var onSuggest: ((Step, String) -> Unit)? = null
+    /** 6.7: a full run waits for «да»: the Recon screen shows the question. */
+    var onReconAsk: ((String) -> Unit)? = null
     /** Set by Jarvis (6.3): turn the gesture camera on (true) or off (false); returns the sentence to say. */
     var onGestures: ((Boolean) -> String)? = null
     /** Set by Jarvis: a half-said command. Jarvis asks the question and the next phrase completes the prefix. */
@@ -148,6 +150,13 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "news" -> news(s.v)
         "sos" -> sos(s.v)
         "drive" -> drive(s.v)
+        // 6.7: the full run asks once («Проверяю только открытые источники. Продолжить?») and starts only after a spoken «да»
+        "recon_full" -> if (s.v.startsWith("go:")) research?.invoke("full", s.v.removePrefix("go:")) ?: "разведка недоступна" else {
+            val t = s.v.removePrefix("ask:")
+            onReconAsk?.invoke(t)
+            onSuggest?.invoke(Step("recon_full", "go:$t"), FullRecon.ASK) ?: say(FullRecon.ASK); "спросил: полный разбор $t"
+        }
+        "recon_me" -> research?.invoke("me", "") ?: "разведка недоступна"
         "battery_opt" -> run {
             runCatching {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

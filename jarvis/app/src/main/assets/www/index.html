@@ -86,6 +86,9 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .perm:last-child{border:0}
 .ok{color:var(--ok)}.no{color:var(--bad)}
 progress{width:100%;height:8px;accent-color:var(--acc)}
+.rsec{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:rgba(2,8,16,.6)}
+.rsec b{font-size:12px;letter-spacing:.06em;color:var(--acc)}.rsec .st2{float:right;font-size:11px;color:var(--dim)}
+.rsec .st2.bad{color:var(--bad)}.rsec ul{margin:6px 0 0;padding-left:16px;font-size:13px;word-break:break-word}
 .new{border-color:var(--gold)}.new:before,.new:after{border-color:var(--gold)}
 </style>
 </head>
@@ -149,6 +152,20 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
     </section>
 
     <!-- ===== settings ===== -->
+    <!-- ===== 6.7: recon ===== -->
+    <section class="tab" id="t-recon">
+      <div class="card">
+        <h3>Recon · полный прогон</h3>
+        <div class="dim">Домен, IP или адрес сайта. Только открытые источники и пассивные запросы: RDAP/WHOIS, DNS и почтовая защита, crt.sh, заголовки главной, Wayback, urlscan, ip-api, RIPEstat (BGP), Shodan InternetDB. Перед запуском Джарвис спросит «Продолжить?» — ответьте голосом «да».</div>
+        <input class="in" id="rcT" placeholder="example.com или 8.8.8.8" autocomplete="off" autocapitalize="off" style="margin-top:10px">
+        <div class="row" style="margin-top:8px"><button class="btn p" id="rcGo">Полный прогон</button><button class="btn" id="rcYes">🎙 Ответить голосом</button><button class="btn" id="rcMe">Проверь меня</button></div>
+        <div id="rcProg" class="dim" style="margin-top:8px"></div>
+        <progress id="rcBar" max="1" value="0" style="display:none;margin-top:6px"></progress>
+        <div id="rcLive" class="dim mono" style="font-size:11.5px;margin-top:6px"></div>
+      </div>
+      <div id="rcRep"></div>
+    </section>
+
     <section class="tab" id="t-set">
       <div class="card">
         <h3>Разрешения</h3>
@@ -214,6 +231,16 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
       </div>
 
       <div class="card">
+        <h3>Самопроверка («проверь меня»)</h3>
+        <div class="dim">Только ваши собственные данные: по ним Джарвис ищет почту в известных утечках (XposedOrNot) и ник на популярных сайтах. Чужие почту и ник этот режим не принимает.</div>
+        <label>Моя почта</label>
+        <input class="in" id="myEmail" type="email" placeholder="me@example.com" autocomplete="off" autocapitalize="off">
+        <label>Мой ник</label>
+        <input class="in" id="myNick" placeholder="my_nick" autocomplete="off" autocapitalize="off">
+        <div class="row" style="margin-top:8px"><button class="btn p s" id="mySave">Сохранить</button><span id="myOk" class="dim"></span></div>
+      </div>
+
+      <div class="card">
         <h3>Журнал (для отладки)</h3>
         <div class="dim">Последние 200 событий: что услышано, как понято (правило или модель, сколько думала модель), что сделано и ошибки. Хранится только в телефоне; в нём есть тексты команд и ответов.</div>
         <div class="row" style="margin-top:8px"><button class="btn s" id="trShow">Показать</button><button class="btn p s" onclick="J.shareTrace()">📤 Отправить лог</button><button class="btn r s" id="trClear">Очистить</button></div>
@@ -229,6 +256,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
   <nav>
     <button class="on" data-t="chat"><span>◉</span>Джарвис</button>
     <button data-t="cmd"><span>⚡</span>Команды</button>
+    <button data-t="recon"><span>⌖</span>Recon</button>
     <button data-t="set"><span>⚙</span>Настройки</button>
   </nav>
 </div>
@@ -245,6 +273,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + b.dataset.t));
   if (b.dataset.t === 'cmd') renderCmds();
   if (b.dataset.t === 'set') renderSettings();
+  if (b.dataset.t === 'recon' && !$('#rcRep').innerHTML) { try { const r = J.reconLast(); if (r) renderReport(JSON.parse(r)); } catch (e) {} }
 });
 
 // ---------- chat ----------
@@ -305,6 +334,7 @@ window.onJ = function (s) {
     case 'tab': { const b = document.querySelector('nav button[data-t=' + e.t + ']'); if (b) b.click(); break; }
     case 'perms': if ($('#t-set').classList.contains('on')) renderPerms(); camBadge(J.gestures && J.gestures()); break;
     case 'gestures': camBadge(e.on); break;
+    case 'recon': onRecon(e); break;
   }
 };
 
@@ -440,6 +470,7 @@ function renderSettings() {
   $('#speakChip').classList.toggle('on', p.speak);
   $('#wakeChip').classList.toggle('on', !!p.wake);
   $('#notifChip').classList.toggle('on', !!p.readNotifs);
+  $('#myEmail').value = p.myEmail || ''; $('#myNick').value = p.myNick || ''; $('#myOk').textContent = '';
   renderVoice(p);
   renderPerms(); if (renderModels()) pollModels();
 }
@@ -453,6 +484,47 @@ $('#routineChip').onclick = () => { J.setPref('routines', String(!$('#routineChi
 $('#dimChip').onclick = () => { J.setPref('nightDim', String(!$('#dimChip').classList.contains('on'))); renderSettings(); };
 $('#overlayChip').onclick = () => { J.setPref('overlay', String(!$('#overlayChip').classList.contains('on'))); renderSettings(); };
 $('#followChip').onclick = () => { J.setPref('followUp', String(!$('#followChip').classList.contains('on'))); renderSettings(); };
+
+// ---------- 6.7: recon ----------
+$('#rcGo').onclick = () => {
+  const t = $('#rcT').value.trim(); if (!t) { $('#rcProg').textContent = 'Введите домен, IP или адрес сайта.'; return; }
+  J.send('полный разбор ' + t);
+};
+$('#rcT').addEventListener('keydown', e => { if (e.key === 'Enter') $('#rcGo').click(); });
+$('#rcYes').onclick = () => J.listen();
+$('#rcMe').onclick = () => J.send('проверь меня');
+function onRecon(e) {
+  const bar = $('#rcBar');
+  switch (e.ev) {
+    case 'ask': $('#rcT').value = e.target; $('#rcProg').textContent = 'Джарвис спрашивает: «' + e.q + '» Скажите «да».'; break;
+    case 'start': bar.style.display = ''; bar.max = e.total || 1; bar.value = 0; $('#rcLive').innerHTML = ''; $('#rcRep').innerHTML = '';
+      $('#rcProg').textContent = e.target + ': 0 из ' + (e.total || 0); break;
+    case 'progress': bar.max = e.total; bar.value = e.done; $('#rcProg').textContent = e.done + ' из ' + e.total;
+      $('#rcLive').insertAdjacentHTML('beforeend', '<div>' + (e.status === 'нет ответа' ? '✗ ' : '✓ ') + esc(e.title) + ' — ' + esc(e.status) + '</div>'); break;
+    case 'done': bar.style.display = 'none'; $('#rcLive').innerHTML = ''; renderReport(e.report); break;
+    case 'fail': bar.style.display = 'none'; $('#rcProg').textContent = e.text; break;
+    case 'saved': $('#rcProg').textContent = e.ok ? 'Отчёт сохранён.' : 'Не удалось сохранить отчёт.'; break;
+  }
+}
+function renderReport(r) {
+  if (!r || !r.sections) return;
+  $('#rcProg').textContent = (r.offline ? 'Прошлый отчёт (нет свежих данных). ' : '') + 'Источников ответило: ' + r.ok + ' из ' + r.total + '.';
+  let h = '<div class="card"><h3>' + esc(r.title) + '</h3><div class="dim">' + esc(r.when) + '</div><div style="margin-top:8px">' + esc(r.summary) + '</div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn p s" id="rcSave">💾 Сохранить отчёт</button><button class="btn s" id="rcShare">📤 Поделиться</button></div>';
+  r.sections.forEach(s => {
+    h += '<div class="rsec"><span class="st2' + (s.status === 'нет ответа' ? ' bad' : '') + '">' + esc(s.status) + '</span><b>' + esc(s.title) + '</b><ul>' +
+      (s.lines || []).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul></div>';
+  });
+  $('#rcRep').innerHTML = h + '</div>';
+  $('#rcSave').onclick = () => J.saveReport();
+  $('#rcShare').onclick = () => J.shareReport();
+}
+$('#mySave').onclick = () => {
+  const e = $('#myEmail').value.trim(), n = $('#myNick').value.trim().replace(/^@/, '');
+  if (e && !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(e)) { $('#myOk').textContent = 'Почта записана с ошибкой.'; return; }
+  if (n && !/^[A-Za-z0-9_.-]{2,39}$/.test(n)) { $('#myOk').textContent = 'Ник: латиница, цифры, . _ -'; return; }
+  J.setPref('myEmail', e); J.setPref('myNick', n); $('#myOk').textContent = 'Сохранено.';
+};
 
 // ---------- debug log ----------
 $('#trShow').onclick = () => { const p = $('#trace'); if (p.style.display === 'none') { p.textContent = J.trace(); p.style.display = ''; p.scrollTop = p.scrollHeight; $('#trShow').textContent = 'Скрыть'; } else { p.style.display = 'none'; $('#trShow').textContent = 'Показать'; } };

@@ -78,7 +78,8 @@ object Jarvis {
         actions.shop = shopList
         actions.nightDim = { prefs.nightDim }
         actions.onAsk = { prefix, question -> asked = prefix; askedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
-        actions.research = { kind, v -> if (kind == "web") webAnswer(v) else recon(v) }
+        actions.research = { kind, v -> when (kind) { "web" -> webAnswer(v); "full" -> fullRecon(v); "me" -> meCheck(); else -> recon(v) } }
+        actions.onReconAsk = { t -> emit("recon", "ev" to "ask", "target" to t, "q" to FullRecon.ASK) }
         actions.onHelp = { emit("help") }
         actions.onForeign = { line, phrase, lang -> foreign(line, phrase, lang) }
         actions.onSuggest = { step, question -> suggested = step; suggestedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
@@ -458,6 +459,91 @@ object Jarvis {
         say(reconSummary(target, out))
         return "разведка: ${tools.joinToString()}"
     }
+
+    // ---------- 6.7: «полный разбор» and «проверь меня» ----------
+
+    @Volatile private var lastReport: JSONObject? = null
+    private fun reconDir() = File(app.filesDir, "recon").apply { mkdirs() }
+    private fun reconNow() = java.text.SimpleDateFormat("d MMMM yyyy, HH:mm", java.util.Locale("ru")).format(java.util.Date())
+
+    private fun online(): Boolean = runCatching {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val n = cm.activeNetwork ?: return@runCatching false
+        cm.getNetworkCapabilities(n)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
+    /** Offline or every source silent: the last report for this target, if there is one. */
+    private fun reconCached(cache: File, label: String, why: String): String {
+        val old = runCatching { JSONObject(cache.readText()) }.getOrNull()
+        if (old != null) {
+            old.put("offline", true); lastReport = old
+            emit("recon", "ev" to "done", "report" to old)
+            say("$why Показываю прошлый отчёт по $label от ${old.optString("when")}, сэр.")
+            return "прошлый отчёт"
+        }
+        emit("recon", "ev" to "fail", "text" to why)
+        say("$why Прошлого отчёта по $label нет, сэр.")
+        return "нет данных"
+    }
+
+    private fun reconRun(srcs: List<FullRecon.Src>, label: String): List<FullRecon.Res>? {
+        emit("recon", "ev" to "start", "target" to label, "total" to srcs.size)
+        val rs = FullRecon.runAll(srcs, { actions.stopped }) { done, total, r ->
+            emit("recon", "ev" to "progress", "done" to done, "total" to total, "title" to r.title, "status" to r.status)
+        }
+        if (actions.stopped) { emit("recon", "ev" to "fail", "text" to "Остановлено."); return null }
+        return rs
+    }
+
+    private fun reconDone(rep: JSONObject, cache: File, said: String) {
+        lastReport = rep
+        runCatching { cache.writeText(rep.toString()) }
+        emit("recon", "ev" to "done", "report" to rep)
+        say(said)
+    }
+
+    /** Domain, IP or URL: every public passive source, 4 at a time, 8 s each; the summary is a template over the data, the model is not asked. */
+    private fun fullRecon(v: String): String {
+        val t = FullRecon.target(v.trim()) ?: run { say(FullRecon.NOT_INFRA); return "не цель" }
+        val cache = File(reconDir(), FullRecon.fileName(t.raw) + ".json")
+        emit("tab", "t" to "recon")
+        if (!online()) return reconCached(cache, t.raw, "Интернета нет.")
+        step("🛰 полный разбор: ${t.raw}, только открытые источники")
+        val ips = if (t.kind == "ip") emptyList() else runCatching { FullRecon.Ctx().doh(t.host, "A") }.getOrDefault(emptyList())
+        val rs = reconRun(FullRecon.sources(t, ips), t.raw) ?: return "остановлено"
+        if (rs.none { it.status == "ок" || it.status == "частично" }) return reconCached(cache, t.raw, "Источники не ответили.")
+        val said = FullRecon.speech(t.raw, rs, prefs.sir)
+        reconDone(FullRecon.report("Разбор ${t.raw}", t.raw, rs, said, reconNow()), cache, said)
+        Trace.add("recon", "${t.raw}: " + rs.joinToString(" ") { it.id + "=" + it.status })
+        return "полный разбор: ${rs.size} источников"
+    }
+
+    /** «проверь меня»: only the email and nick the user saved in Settings as their own; a spoken email or nick is never taken. */
+    private fun meCheck(): String {
+        val e = prefs.myEmail; val n = prefs.myNick
+        FullRecon.meRefusal(e, n)?.let { emit("recon", "ev" to "fail", "text" to it); say(it); return "нет своих данных" }
+        val cache = File(reconDir(), "me.json")
+        emit("tab", "t" to "recon")
+        if (!online()) return reconCached(cache, "вам", "Интернета нет.")
+        step("🛰 проверяю себя: " + listOfNotNull(e.takeIf { it.isNotBlank() }?.let { "почта" }, n.takeIf { it.isNotBlank() }?.let { "ник" }).joinToString(" и "))
+        val rs = reconRun(FullRecon.meSources(e, n), "проверка себя") ?: return "остановлено"
+        if (rs.none { it.status == "ок" }) return reconCached(cache, "вам", "Источники не ответили.")
+        val said = FullRecon.meSpeech(rs, prefs.sir)
+        reconDone(FullRecon.report("Проверка себя", "me", rs, said, reconNow()), cache, said)
+        return "проверка себя: ${rs.size} источников"
+    }
+
+    /** The last report for the Recon screen (also after a restart). */
+    fun reconLast(): JSONObject? = lastReport ?: runCatching {
+        reconDir().listFiles()?.filter { it.name.endsWith(".json") }?.maxByOrNull { it.lastModified() }?.let { JSONObject(it.readText()) }
+    }.getOrNull()
+
+    fun reportName(): String {
+        val r = reconLast() ?: return "recon.md"
+        return "recon-" + FullRecon.fileName(r.optString("target")) + "-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".md"
+    }
+
+    fun reportMarkdown(): String? = reconLast()?.let { FullRecon.markdown(it) }
 
     /** A short spoken summary built from the results, so it never invents anything. */
     private fun reconSummary(target: String, o: Map<String, Any>): String {

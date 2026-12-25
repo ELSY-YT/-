@@ -693,6 +693,76 @@ class BrainRuleTest {
         assertEquals(true to 1, Sos.PATTERN.first()); assertEquals(false to 4, Sos.PATTERN.last())
     }
 
+    // ---------- 6.7: Recon, full run ----------
+
+    @Test fun recon_full_cmds() {
+        assertEquals(Step("recon_full", "ask:example.com"), brain.rule("Джарвис, полный разбор example.com"))
+        assertEquals(Step("recon_full", "ask:example.com"), brain.rule("проверь сайт example.com"))
+        assertEquals(Step("recon_full", "ask:example.com"), brain.rule("полный разбор example точка com"))
+        assertEquals(Step("recon_full", "ask:example.com"), brain.rule("сделай полный разбор домена www.example.com"))
+        assertEquals(Step("recon_full", "ask:8.8.8.8"), brain.rule("разбор айпи 8.8.8.8"))
+        assertEquals(Step("recon_full", "ask:https://example.com/login"), brain.rule("полный разбор https://example.com/login"))
+        assertEquals(Step("recon_me", ""), brain.rule("проверь меня"))
+        assertEquals(Step("recon_me", ""), brain.rule("Джарвис, проверь меня"))
+        // people and other's data are not a target
+        assertEquals(Step("say", FullRecon.NOT_INFRA), brain.rule("полный разбор vasya@mail.ru"))
+        assertEquals(Step("say", FullRecon.NOT_INFRA), brain.rule("полный разбор Иван Петров"))
+        assertEquals(Step("say", FullRecon.NOT_INFRA), brain.rule("разбор айпи 999.1.1.1"))
+        assertEquals(Step("say", FullRecon.ME_ONLY), brain.rule("проверь меня vasya@mail.ru"))
+        assertNull(FullRecon.parse("разбор полетов"))
+        // the old Recon stays as it was
+        assertEquals(Step("recon", "whois example.com"), brain.rule("whois example.com"))
+        assertEquals(Step("recon", "subdomains example.com"), brain.rule("поддомены example.com"))
+        val t = FullRecon.target("https://Sub.Example.co.uk/a?b=1")!!
+        assertEquals("url", t.kind); assertEquals("sub.example.co.uk", t.host); assertEquals("example.co.uk", t.apex)
+        assertEquals("ip", FullRecon.target("1.2.3.4")!!.kind)
+        assertNull(FullRecon.target("+79991234567")); assertNull(FullRecon.target("name@mail.ru"))
+    }
+
+    @Test fun recon_me_refuses_without_own_data() {
+        assertNotNull(FullRecon.meRefusal("", ""))
+        assertTrue(FullRecon.meRefusal("", "")!!.contains("Настройках"))
+        assertNotNull(FullRecon.meRefusal("не почта", ""))
+        assertNotNull(FullRecon.meRefusal("", "ник с пробелом"))
+        assertNull(FullRecon.meRefusal("me@example.com", ""))
+        assertNull(FullRecon.meRefusal("", "my_nick"))
+        assertEquals(19, FullRecon.SITES.size)
+        val gh = FullRecon.SITES.first { it.name == "GitHub" }
+        assertEquals("есть", FullRecon.siteVerdict(gh, 200, "<html>")); assertEquals("нет", FullRecon.siteVerdict(gh, 404, ""))
+        assertEquals("неясно", FullRecon.siteVerdict(gh, 429, ""))
+        val tg = FullRecon.SITES.first { it.name == "Telegram" }
+        assertEquals("нет", FullRecon.siteVerdict(tg, 200, "<title>Telegram Messenger</title>"))
+        val hn = FullRecon.SITES.first { it.name == "Hacker News" }
+        assertEquals("нет", FullRecon.siteVerdict(hn, 200, "null")); assertEquals("есть", FullRecon.siteVerdict(hn, 200, "{\"id\":\"pg\"}"))
+    }
+
+    @Test fun recon_spf_dmarc() {
+        val ok = FullRecon.mail(listOf("v=spf1 include:_spf.google.com -all", "google-site-verification=x"), listOf("v=DMARC1; p=reject; rua=mailto:d@example.com"), true)
+        assertEquals("-all", ok.spfAll); assertEquals("reject", ok.policy); assertTrue(ok.issues.isEmpty())
+        val weak = FullRecon.mail(listOf("v=spf1 a mx ?all"), listOf("v=DMARC1; p=none"), true)
+        assertTrue("SPF нейтральный (?all), не защищает" in weak.issues); assertTrue("DMARC только наблюдает (p=none)" in weak.issues)
+        val none = FullRecon.mail(listOf("hello"), emptyList(), true)
+        assertTrue("нет SPF" in none.issues); assertTrue("нет DMARC" in none.issues)
+        val two = FullRecon.mail(listOf("v=spf1 +all", "v=spf1 -all"), listOf("v=DMARC1; p=quarantine; pct=50"), true)
+        assertTrue("несколько SPF-записей (ошибка)" in two.issues); assertTrue("SPF разрешает всем (+all)" in two.issues)
+        assertTrue("DMARC на 50% писем" in two.notes)
+        assertEquals("v=spf1 include:a.com ~all", FullRecon.unquote("\"v=spf1 include:a.com\" \" ~all\""))
+        val (facts, issues) = FullRecon.headerFacts(mapOf("server" to "nginx", "x-powered-by" to "PHP/8.1", "strict-transport-security" to "max-age=1"), true)
+        assertTrue("сервер: nginx" in facts); assertTrue("нет CSP" in issues); assertTrue("нет X-Frame-Options" in issues); assertTrue("нет HSTS" !in issues)
+    }
+
+    @Test fun recon_crt_dedup() {
+        val json = "[{\"common_name\":\"example.com\",\"name_value\":\"example.com\\nwww.example.com\"}," +
+            "{\"common_name\":\"*.example.com\",\"name_value\":\"*.example.com\\nAPI.example.com\"}," +
+            "{\"common_name\":\"www.example.com\",\"name_value\":\"www.example.com\\nmail.other.org\"}]"
+        val (names, total) = FullRecon.crtNames(json, "example.com")
+        assertEquals(listOf("api.example.com", "example.com", "www.example.com"), names); assertEquals(3, total)
+        val big = "[" + (1..80).joinToString(",") { "{\"name_value\":\"h$it.example.com\"}" } + "]"
+        val (n2, t2) = FullRecon.crtNames(big, "example.com")
+        assertEquals(50, n2.size); assertEquals(80, t2)
+        assertEquals(emptyList<String>() to 0, FullRecon.crtNames("not json", "example.com"))
+    }
+
     @Test fun drive_mode() {
         assertEquals(Step("drive", "on"), brain.rule("я за рулём"))
         assertEquals(Step("drive", "on"), brain.rule("включи режим за рулём"))
