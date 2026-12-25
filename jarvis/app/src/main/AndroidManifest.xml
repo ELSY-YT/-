@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 5.3: asked only the first time «что у меня завтра» / «кто звонил» is said -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- 6.3: hand gestures; the camera is asked the first time «Джарвис, жесты» is said, and runs only while gestures are on -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -125,6 +130,11 @@
             android:name=".WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".GestureService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
 
         <service
             android:name=".NotifService"

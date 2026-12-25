@@ -679,4 +679,46 @@ class BrainRuleTest {
         assertEquals("app", WindowChoice.pick(false, true, false, false))   // switch off
         assertTrue(WindowChoice.compact(true)); assertTrue(!WindowChoice.compact(false))
     }
+
+    @Test fun gesture_cmds() {
+        eq("жесты", "gestures on"); eq("включи жесты", "gestures on"); eq("Джарвис, жесты", "gestures on"); eq("управление жестами", "gestures on")
+        eq("выключи жесты", "gestures off"); eq("отключи жесты", "gestures off"); eq("выключи управление жестами", "gestures off")
+        assertEquals("on", GestureRules.cmd("джарвис жесты")); assertNull(GestureRules.cmd("какие жесты бывают"))
+        assertTrue(r("выключи свет")?.startsWith("gestures") != true); eq("пауза", "media pause")
+    }
+
+    @Test fun gesture_map() {
+        val idle = GestureRules.State()
+        assertEquals("pause", GestureRules.map("Open_Palm", idle))
+        assertEquals("shut", GestureRules.map("Open_Palm", idle.copy(speaking = true)))
+        assertNull(GestureRules.map("Thumb_Up", idle))                                                   // no question: nothing
+        assertEquals("yes", GestureRules.map("Thumb_Up", idle.copy(waitYes = true, yesSafe = true)))
+        assertEquals("yes_voice", GestureRules.map("Thumb_Up", idle.copy(waitYes = true, yesSafe = false))) // sending/deleting: voice only
+        assertEquals("no", GestureRules.map("Thumb_Down", idle.copy(waitYes = true)))
+        assertEquals("no", GestureRules.map("Thumb_Down", idle.copy(asking = true)))
+        assertNull(GestureRules.map("Thumb_Down", idle))
+        assertEquals("stop", GestureRules.map("Closed_Fist", idle.copy(busy = true)))
+        assertEquals("find_off", GestureRules.map("Closed_Fist", idle.copy(finding = true, busy = true)))
+        assertNull(GestureRules.map("Closed_Fist", idle))
+        assertEquals("next", GestureRules.map("Pointing_Up", idle))
+        assertNull(GestureRules.map("Victory", idle)); assertNull(GestureRules.map("None", idle))
+        assertTrue(GestureRules.yesSafe("open_app")); assertTrue(GestureRules.yesSafe("save_command"))
+        for (a in listOf("msg_send", "reply_send", "shop", "alarm_off_do", "dial", null)) assertTrue("$a", !GestureRules.yesSafe(a))
+    }
+
+    @Test fun gesture_debounce() {
+        val d = GestureRules.Debounce()
+        assertNull(d.feed("Open_Palm", 0)); assertNull(d.feed("Open_Palm", 250))
+        assertEquals("Open_Palm", d.feed("Open_Palm", 500))                     // held ~0.5 s
+        assertNull(d.feed("Open_Palm", 750)); assertNull(d.feed("Open_Palm", 3000))   // holding longer does not repeat
+        assertNull(d.feed("None", 3100)); assertNull(d.feed("None", 3500))      // hand dropped
+        assertNull(d.feed("Open_Palm", 3600)); assertEquals("Open_Palm", d.feed("Open_Palm", 4100))
+        val f = GestureRules.Debounce()
+        assertNull(f.feed("Thumb_Up", 0)); assertNull(f.feed("None", 125)); assertNull(f.feed("Thumb_Up", 250))   // one missed frame
+        assertEquals("Thumb_Up", f.feed("Thumb_Up", 500))
+        val g = GestureRules.Debounce()
+        assertNull(g.feed("Closed_Fist", 0)); assertNull(g.feed("Pointing_Up", 300)); assertNull(g.feed("Pointing_Up", 600))  // flicker: not yet
+        assertEquals("Pointing_Up", g.feed("Pointing_Up", 800))
+        assertTrue(GestureRules.idle(0, 120_000)); assertTrue(!GestureRules.idle(0, 119_000))
+    }
 }

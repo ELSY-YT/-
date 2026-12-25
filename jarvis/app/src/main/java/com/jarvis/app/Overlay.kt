@@ -43,6 +43,7 @@ object WindowChoice {
 class Panel(private val ctx: Context, val compact: Boolean, private val onMic: () -> Unit, private val onOpen: () -> Unit, private val onClose: () -> Unit) {
     private val h = Handler(Looper.getMainLooper())
     private val state = tv(13f, "#4fc3f7")
+    private val cam = tv(12f, "#ffb74d").apply { text = "📷 Камера включена: жесты"; visibility = if (GestureCam.on) View.VISIBLE else View.GONE }
     private val user = tv(14f, "#9fb3c8")
     private val answer = tv(16f, "#e6f0ff")
     private var quietSince = 0L
@@ -55,7 +56,7 @@ class Panel(private val ctx: Context, val compact: Boolean, private val onMic: (
         val p = (14 * d).toInt(); setPadding(p, (10 * d).toInt(), p, (10 * d).toInt())
         background = GradientDrawable().apply { setColor(Color.parseColor("#f00d1424")); cornerRadius = 20 * d }
         elevation = 12 * d
-        addView(state); addView(user); addView(answer)
+        addView(cam); addView(state); addView(user); addView(answer)
         if (compact) { state.textSize = 12f; user.visibility = View.GONE; answer.maxLines = 2 }
         else {
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, (8 * d).toInt(), 0, 0) }
@@ -105,7 +106,9 @@ class Panel(private val ctx: Context, val compact: Boolean, private val onMic: (
     private val check = object : Runnable {
         override fun run() {
             if (closed) return
-            if (Jarvis.busy || Jarvis.speaking()) { quietSince = 0; h.postDelayed(this, 1000); return }
+            cam.visibility = if (GestureCam.on) View.VISIBLE else View.GONE
+            // 6.3: gestures work while the window is open, so it stays open while the camera is on
+            if (Jarvis.busy || Jarvis.speaking() || GestureCam.on) { quietSince = 0; h.postDelayed(this, 1000); return }
             val now = SystemClock.elapsedRealtime()
             if (quietSince == 0L) quietSince = now
             if (now - quietSince > 5000) onClose() else h.postDelayed(this, 1000)
@@ -120,6 +123,8 @@ object Overlay {
     private var panel: Panel? = null
     private var wm: WindowManager? = null
     @Volatile private var hintedWake = false
+    /** 6.3: the floating window is on screen (gestures keep working while it is). */
+    @Volatile var isShown = false; private set
 
     fun granted(ctx: Context) = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx)
 
@@ -153,7 +158,7 @@ object Overlay {
     }
 
     private fun show(ctx: Context, heardText: String) {
-        hide()
+        hideNow()
         val compact = WindowChoice.compact(inGame(ctx))
         val p = Panel(ctx, compact, { mic(ctx) }, { openApp(ctx) }, { hide() })
         val d = ctx.resources.displayMetrics.density
@@ -169,19 +174,22 @@ object Overlay {
         val frame: View = if (compact) p.view else FrameLayout(ctx).apply { setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0); addView(p.view) }
         val w = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (runCatching { w.addView(frame, lp) }.isFailure) { p.dispose(); return }
-        wm = w; panel = p; shown = frame
+        wm = w; panel = p; shown = frame; isShown = true
         p.listening(); if (heardText.isNotBlank()) { p.heard(heardText) }
         Jarvis.overlayHook = { o -> main.post { p.event(o) } }
         p.arm()
     }
     private var shown: View? = null
 
-    fun hide() {
-        main.post {
-            Jarvis.overlayHook = null
-            panel?.dispose(); panel = null
-            shown?.let { v -> runCatching { wm?.removeView(v) } }; shown = null
-        }
+    fun hide() { main.post { hideNow() } }
+
+    /** Main thread. show() calls it directly, so the removal of the old window can never land after the new one is added. */
+    private fun hideNow() {
+        Jarvis.overlayHook = null
+        panel?.dispose(); panel = null
+        val had = shown != null
+        shown?.let { v -> runCatching { wm?.removeView(v) } }; shown = null; isShown = false
+        if (had) GestureCam.checkVisible()
     }
 
     private fun openApp(ctx: Context) {
@@ -209,7 +217,11 @@ object Overlay {
  * Without the overlay permission (or with the switch off) it does what it always did: opens the app.
  */
 class QuickActivity : Activity() {
-    companion object { const val EXTRA_SHOW = "show" }
+    companion object {
+        const val EXTRA_SHOW = "show"
+        /** 6.3: the light screen is open (gestures keep working while it is). */
+        @Volatile var alive = 0
+    }
 
     private var panel: Panel? = null
     private var rec: SpeechRecognizer? = null
@@ -221,6 +233,7 @@ class QuickActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Jarvis.init(this)
+        alive++
         locked = Overlay.locked(this)
         val showOnly = intent.getStringExtra(EXTRA_SHOW)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
@@ -315,6 +328,8 @@ class QuickActivity : Activity() {
         WakeService.hold(false)
         Jarvis.overlayHook = null
         panel?.dispose()
+        alive = (alive - 1).coerceAtLeast(0)
+        GestureCam.checkVisible()
         super.onDestroy()
     }
 }

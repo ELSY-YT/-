@@ -34,6 +34,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var onHelp: (() -> Unit)? = null
     /** Set by Jarvis: a close-but-not-sure match. Jarvis asks the question and runs the step on «да». */
     var onSuggest: ((Step, String) -> Unit)? = null
+    /** Set by Jarvis (6.3): turn the gesture camera on (true) or off (false); returns the sentence to say. */
+    var onGestures: ((Boolean) -> String)? = null
     /** Set by Jarvis: a half-said command. Jarvis asks the question and the next phrase completes the prefix. */
     var onAsk: ((String, String) -> Unit)? = null
     /** Set by Jarvis: (shown line, foreign phrase, language code). Shows the line, speaks the phrase in that language. */
@@ -151,6 +153,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         }.also(say)
         "findphone" -> run { FindPhone.start(ctx); "Сигнал включён. Скажите «стоп», когда найдёте." }.also(say)
         "routine" -> routine(s.v).also(say)
+        "gestures" -> gestures(s.v)
         else -> "неизвестное действие"
     }
 
@@ -793,6 +796,18 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         say(why)
         start(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_PERM, p).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
         return true
+    }
+
+    /** 6.3: «Джарвис, жесты». The camera permission is asked the first time, with a spoken reason. */
+    private fun gestures(v: String): String {
+        val f = onGestures ?: return warn("Жесты недоступны.")
+        if (v == "off") return f(false).also(say)
+        if (!has(android.Manifest.permission.CAMERA)) {
+            if (askPerm(android.Manifest.permission.CAMERA, "Сэр, для жестов мне нужна камера. Она включается только по команде «жесты», кадры не сохраняются и никуда не отправляются. Разрешите доступ.", Step("gestures", "on")))
+                return "спросил доступ к камере"
+            return warn("Без доступа к камере жесты не работают. Его можно дать в настройках Джарвиса, раздел Разрешения.")
+        }
+        return f(true).also(say)
     }
 
     private fun dayLabel(t: Long): String {

@@ -28,6 +28,8 @@ class MainActivity : Activity() {
         private const val PICK_MODEL = 2
         private const val REQ_MIC = 10
         @Volatile var visible = false
+        /** 6.3: the app is on screen (started, maybe under a dialog); gestures turn off when it is not. */
+        @Volatile var started = false
         const val EXTRA_LISTEN = "listen"
         const val EXTRA_PERM = "perm"                           // a command needs a runtime permission: ask it here
         private const val REQ_RUNTIME = 20
@@ -233,6 +235,10 @@ class MainActivity : Activity() {
         if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this)
     }
 
+    override fun onStart() { super.onStart(); started = true }
+
+    override fun onStop() { started = false; GestureCam.checkVisible(); super.onStop() }
+
     override fun onPause() { resumed = false; visible = false; web.removeCallbacks(followPoll); super.onPause() }
 
     /** After a spoken answer to a voice question: listen once more without a tap (Settings → Поведение). */
@@ -264,6 +270,7 @@ class MainActivity : Activity() {
             .put("notif", Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS))
             .put("calendar", has(Manifest.permission.READ_CALENDAR))
             .put("calls", has(Manifest.permission.READ_CALL_LOG))
+            .put("camera", has(Manifest.permission.CAMERA))
     }
 
     /** The log with a header: app and Android version, phone, model, memory. */
@@ -284,6 +291,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopListen() = runOnUiThread { recognizer?.stopListening() }
         @JavascriptInterface fun stop() = Jarvis.stop()
         @JavascriptInterface fun busy() = Jarvis.busy
+        @JavascriptInterface fun gestures() = GestureCam.on
         @JavascriptInterface fun waking() = WakeService.running
 
         @JavascriptInterface fun commands(): String = Jarvis.store.toJson().toString()
@@ -356,6 +364,7 @@ class MainActivity : Activity() {
                 "notif" -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
                 "calendar" -> requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 13)
                 "calls" -> requestPermissions(arrayOf(Manifest.permission.READ_CALL_LOG), 14)
+                "camera" -> requestPermissions(arrayOf(Manifest.permission.CAMERA), 15)
                 "listen" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 "dnd" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                 "write" -> startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))

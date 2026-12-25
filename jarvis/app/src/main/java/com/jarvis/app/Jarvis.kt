@@ -82,6 +82,11 @@ object Jarvis {
         actions.onHelp = { emit("help") }
         actions.onForeign = { line, phrase, lang -> foreign(line, phrase, lang) }
         actions.onSuggest = { step, question -> suggested = step; suggestedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
+        // 6.3: hand gestures through the camera (on only by voice)
+        actions.onGestures = { want -> if (want) GestureCam.start(app) { say(it) } else if (GestureCam.on) { GestureCam.stop("голос"); "Жесты выключены, камера отключена." } else "Жесты и так выключены." }
+        GestureCam.onGesture = { g -> gesture(g) }
+        GestureCam.onState = { on -> emit("gestures", "on" to on) }
+        GestureCam.onIdleOff = { say("Две минуты без жестов, выключил камеру.") }
         hands = Hands({ llm() }, actions, { prefs.handsSteps }, { prefs.backend == "local" && "0.5B" in prefs.localModel })
         initTts()
         if (Build.VERSION.SDK_INT >= 26) {
@@ -495,6 +500,29 @@ object Jarvis {
     }
 
     fun discard() { pending = null }
+
+    /** 6.3: a held hand gesture. Only what a voice word would do here; nothing destructive, «да» only where «да» is awaited and safe. */
+    fun gesture(g: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val sg = suggested?.takeIf { now - suggestedAt < 90_000 }
+        val ak = asked?.takeIf { now - askedAt < 60_000 }
+        val p = pending
+        val st = GestureRules.State(speaking = speaking(), waitYes = sg != null || p != null,
+            yesSafe = p != null || GestureRules.yesSafe(sg?.a), busy = busy, finding = FindPhone.active, asking = ak != null)
+        val act = GestureRules.map(g, st) ?: return
+        Trace.add("gesture", "$g → $act")
+        emit("step", "text" to "✋ " + GestureRules.gestureName(g) + " → " + GestureRules.actionName(act))
+        when (act) {
+            "shut" -> runCatching { tts?.stop() }
+            "pause" -> if (!busy) runSteps(listOf(Step("media", "pause")))
+            "next" -> if (!busy) runSteps(listOf(Step("media", "next")))
+            "stop" -> stop()
+            "find_off" -> { FindPhone.stop(null); say("Сигнал выключен.") }
+            "yes" -> handle("да")
+            "no" -> handle("нет")
+            "yes_voice" -> say("Это подтвердите голосом: скажите «да».")
+        }
+    }
 
     fun runCommand(name: String) = handle(name)
 
