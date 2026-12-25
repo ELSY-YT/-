@@ -68,6 +68,7 @@ object Jarvis {
         actions.onAsk = { prefix, question -> asked = prefix; askedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
         actions.research = { kind, v -> if (kind == "web") webAnswer(v) else recon(v) }
         actions.onHelp = { emit("help") }
+        actions.onForeign = { line, phrase, lang -> foreign(line, phrase, lang) }
         actions.onSuggest = { step, question -> suggested = step; suggestedAt = android.os.SystemClock.elapsedRealtime(); say(question); askFollow() }
         hands = Hands({ llm() }, actions, { prefs.handsSteps }, { prefs.backend == "local" && "0.5B" in prefs.localModel })
         initTts()
@@ -223,6 +224,22 @@ object Jarvis {
         Trace.add("say", text)
         if (!raw.startsWith("Не понял")) lastSaid = text
         if (prefs.speak && ttsReady) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime())
+    }
+
+    @Volatile private var tts2: TextToSpeech? = null
+    /** 6.0: shows a translation and speaks the phrase with a second engine in the target language; falls back to the Russian voice. */
+    fun foreign(line: String, phrase: String, lang: String) {
+        emit("say", "text" to line); Trace.add("say", line); lastSaid = line
+        if (!prefs.speak) return
+        runCatching { tts2?.shutdown() }
+        var t: TextToSpeech? = null
+        t = TextToSpeech(app) { st ->
+            val e = t ?: return@TextToSpeech
+            val ok = st == TextToSpeech.SUCCESS && runCatching { e.setLanguage(Locale.forLanguageTag(lang)) }.getOrDefault(-2) >= TextToSpeech.LANG_AVAILABLE
+            if (ok) { e.setSpeechRate(prefs.voiceRate * 0.9f); e.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "f" + System.nanoTime()) }
+            else { e.shutdown(); if (ttsReady) tts?.speak(line, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime()) }
+        }
+        tts2 = t
     }
 
     /** A reminder is due: show it and say it, even if the voice is still starting. */

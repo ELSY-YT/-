@@ -36,6 +36,8 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
     var onSuggest: ((Step, String) -> Unit)? = null
     /** Set by Jarvis: a half-said command. Jarvis asks the question and the next phrase completes the prefix. */
     var onAsk: ((String, String) -> Unit)? = null
+    /** Set by Jarvis: (shown line, foreign phrase, language code). Shows the line, speaks the phrase in that language. */
+    var onForeign: ((String, String, String) -> Unit)? = null
     /** Set by Jarvis: «запомни, что…» facts. */
     var mem: MemStore? = null
     /** Set by Jarvis: the shopping list. */
@@ -140,6 +142,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "shop" -> shopDo(s.v).also(say)
         "fx" -> fx(s.v).also(say)
         "weather" -> weather(s.v).also(say)
+        "translate" -> translate(s.v)
         "routine" -> routine(s.v).also(say)
         else -> "неизвестное действие"
     }
@@ -553,6 +556,28 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
                 cur.getDouble("wind_speed_10m"), dl.getJSONArray("temperature_2m_max").getDouble(i), dl.getJSONArray("temperature_2m_min").getDouble(i),
                 dl.getJSONArray("weather_code").getInt(i), dl.getJSONArray("precipitation_probability_max").optInt(i, 0), "")
         }.getOrElse { if (it is java.io.IOException || it is org.json.JSONException) "Не получилось узнать погоду: похоже, нет интернета, сэр." else "Не получилось узнать погоду, сэр." }
+    }
+
+    /** 6.0: translation by voice, MyMemory (no key). The phrase is also spoken in the target language when the engine has that voice. */
+    private fun unesc(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+
+    private fun translate(v: String): String {
+        val tgt = v.substringBefore('|'); val text = v.substringAfter('|').trim()
+        val src = Translate.source(text, tgt)
+        if (src == tgt) { say("Это уже на этом языке, сэр."); return "перевод не нужен" }
+        val out = runCatching {
+            val u = "https://api.mymemory.translated.net/get?langpair=$src%7C$tgt&q=" + java.net.URLEncoder.encode(text, "UTF-8")
+            val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 5000; c.readTimeout = 7000; c.setRequestProperty("User-Agent", "Jarvis/6.0")
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            val r = unesc(j.getJSONObject("responseData").optString("translatedText").trim())
+            if (r.isEmpty() || r.equals(text, true) || j.optInt("responseStatus", 200) != 200) null else r
+        }.getOrElse { if (it is java.io.IOException) "" else null }
+        if (out == null) { say("Не получилось перевести, сэр."); return "нет перевода" }
+        if (out.isEmpty()) { say("Для перевода нужен интернет, сэр."); return "нет интернета" }
+        val line = Translate.say(tgt, out)
+        if (tgt == "ru") say(line) else { onForeign?.let { f -> f(line, out, tgt) } ?: say(line) }
+        return line
     }
 
     private fun shopDo(v: String): String {

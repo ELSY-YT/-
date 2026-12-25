@@ -322,6 +322,17 @@ class BrainRuleTest {
         assertTrue(Weather.say("rain:дождь", 1, "", 0.0, 0.0, 3, 0.0, 1.0, -3.0, 61, 80, "").startsWith("Да, завтра"))
     }
 
+    @Test fun translate_voice() {
+        assertEquals(Step("translate", "en|где вокзал"), brain.rule("как по-английски где вокзал"))
+        assertEquals(Step("translate", "de|спасибо"), brain.rule("переведи на немецкий спасибо"))
+        assertEquals(Step("translate", "fr|привет"), brain.rule("как будет привет по-французски"))
+        assertEquals(Step("translate", "ru|hello"), brain.rule("как по-русски hello"))
+        assertEquals(Step("translate", "es|я люблю тебя"), brain.rule("переведи я люблю тебя на испанский"))
+        assertTrue(brain.rule("как дела")?.a != "translate")
+        assertEquals("en", Translate.source("привет", "en")); assertEquals("en", Translate.source("hello", "ru"))
+        assertEquals("По-английски: Hello.", Translate.say("en", "Hello"))
+    }
+
     @Test fun since_calc() {
         val d = java.time.LocalDate.of(2026, 12, 23)
         assertEquals("Вам 36 лет.", brain.since("сколько мне лет, если я родился 5 мая 1990", d))
