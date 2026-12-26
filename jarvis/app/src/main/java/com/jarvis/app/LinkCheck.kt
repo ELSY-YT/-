@@ -51,7 +51,7 @@ object LinkCheck {
         val lower = url.lowercase()
         val authority = Regex("(?i)^(?:[a-z][a-z0-9+.\\-]*://)?([^/?#]*)").find(url)?.groupValues?.get(1).orEmpty()
         val b = base(host)
-        if (authority.contains('@')) add("В адресе есть «@»: настоящий сайт идёт после него, а то, что до него, лишь маскировка.", 3)
+        if (authority.contains('@')) add("В адресе есть «@»: настоящий сайт идёт после него, а то, что до него, лишь маскировка.", 4)
         if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(host) || host.startsWith("[")) add("Вместо названия сайта указан IP-адрес.", 3)
         if (lower.startsWith("http://")) add("Нет шифрования (http, а не https).", 1)
         if (b in SHORT || host in SHORT) add("Сокращённая ссылка: настоящий адрес скрыт.", 2)
