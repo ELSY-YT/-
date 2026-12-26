@@ -12,7 +12,7 @@ import android.provider.Settings
 import android.view.View
 
 /**
- * 7.5: Jarvis' avatar for the floating window and the light screen: a glowing core with rings, drawn on a Canvas.
+ * 7.5/7.6: Jarvis' avatar: a glowing atom-like core with tilted orbits, drawn on a Canvas.
  * Pure looks: it only reads the state it is given. Animates at ~30 fps only while attached and visible;
  * static when the system «remove animations» is on or in the compact (game) variant.
  */
@@ -62,17 +62,20 @@ class OrbView(ctx: Context, private val still: Boolean) : View(ctx) {
         // glow (breathes)
         p.shader = glowShader; p.alpha = (140 + 115 * breath).toInt()
         c.drawCircle(cx, cy, r, p); p.alpha = 255
-        // well and metal rim
-        p.shader = rimShader; c.drawCircle(cx, cy, r * 0.62f, p); p.shader = null
-        // rotor ring: segments, they turn while thinking
-        val spin = if (mode == Mode.THINK && animate) t * 160f else if (animate) t * 12f else 0f
-        ring.strokeWidth = r * 0.07f; ring.color = acc; ring.alpha = 200
-        oval.set(cx - r * 0.53f, cy - r * 0.53f, cx + r * 0.53f, cy + r * 0.53f)
-        for (i in 0 until 12) c.drawArc(oval, spin + i * 30f + 5f, 20f, false, ring)
-        // outer thin arcs, counter-rotating
-        ring.strokeWidth = r * 0.03f; ring.alpha = 150
-        oval.set(cx - r * 0.74f, cy - r * 0.74f, cx + r * 0.74f, cy + r * 0.74f)
-        c.drawArc(oval, -spin * 0.7f, 70f, false, ring); c.drawArc(oval, 180 - spin * 0.7f, 70f, false, ring)
+        // 7.6: atom-like core: three tilted orbits with electrons (no metal rim, no segments)
+        val spin = if (mode == Mode.THINK && animate) t * 160f else if (animate) t * 18f else 0f
+        ring.strokeWidth = r * 0.035f; ring.color = acc
+        val rx = r * 0.78f; val ry = r * 0.26f
+        for (k in 0 until 3) {
+            c.save(); c.rotate(-30f + k * 60f + spin * 0.15f, cx, cy)
+            ring.alpha = 170
+            oval.set(cx - rx, cy - ry, cx + rx, cy + ry); c.drawOval(oval, ring)
+            val a = Math.toRadians((spin * (1.6f + k * 0.4f) + k * 120f).toDouble())
+            val ex = cx + rx * kotlin.math.cos(a).toFloat(); val ey = cy + ry * kotlin.math.sin(a).toFloat()
+            p.color = acc; p.alpha = 90; c.drawCircle(ex, ey, r * 0.09f, p)
+            p.color = Color.WHITE; p.alpha = 255; c.drawCircle(ex, ey, r * 0.04f, p)
+            c.restore()
+        }
         // speaking: a wave of light running outward
         if (mode == Mode.SPEAK && animate) {
             val k = (t * 1.4f) % 1f
