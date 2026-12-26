@@ -946,6 +946,14 @@ class BrainRuleTest {
         assertNull(MyNet.speech(org.json.JSONObject("{\"status\":\"fail\"}")))
     }
 
+    @Test fun archive_voice() {
+        assertEquals("example.com", Archive.parse("есть ли архив сайта example.com")); assertEquals("example.com", Archive.parse("как выглядел сайт example.com раньше"))
+        assertEquals("a.ru", Archive.parse("старая версия сайта a.ru")); assertNull(Archive.parse("открой архив")); eq("архив сайта example.com", "archive example.com")
+        val j = org.json.JSONObject("{\"archived_snapshots\":{\"closest\":{\"available\":true,\"timestamp\":\"20200305101010\",\"url\":\"http://web.archive.org/web/2020/http://a.ru/\"}}}")
+        val r = Archive.result("a.ru", j); assertTrue(r.first.contains("5 марта 2020") && r.second!!.startsWith("https://"))
+        assertEquals(Archive.NONE, Archive.result("a.ru", org.json.JSONObject("{\"archived_snapshots\":{}}")).first)
+    }
+
     @Test fun all_check_detect() {
         assertEquals("domain", AllCheck.detect("example.com"))
         assertEquals("ip", AllCheck.detect("8.8.8.8"))

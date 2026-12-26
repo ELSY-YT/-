@@ -151,6 +151,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "translate" -> translate(s.v)
         "news" -> news(s.v)
         "mynet" -> mynet()
+        "archive" -> archive(s.v)
         "sos" -> sos(s.v)
         "drive" -> drive(s.v)
         // 6.7: the full run asks once («Проверяю только открытые источники. Продолжить?») and starts only after a spoken «да»
@@ -665,6 +666,19 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
             say(line); return line
         }
         say(if (net) "Не получилось получить новости, сэр." else "Для новостей нужен интернет, сэр."); return "нет новостей"
+    }
+
+    private fun archive(host: String): String {
+        val r = runCatching {
+            val c = java.net.URL("https://archive.org/wayback/available?url=" + Uri.encode(host)).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 5000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "Jarvis/7.4")
+            JSONObject(c.inputStream.bufferedReader().readText())
+        }
+        if (r.isFailure) { say(Archive.OFFLINE); return Archive.OFFLINE }
+        val (line, url) = Archive.result(host, r.getOrThrow())
+        say(line)
+        if (url != null) start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        return line
     }
 
     private fun mynet(): String {
