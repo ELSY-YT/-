@@ -54,7 +54,7 @@ object MailHdr {
     }
 
     private fun ips(s: String): List<String> {
-        val a = (IP4.findAll(s).map { it.groupValues[1] } + IP6.findAll(s).map { it.groupValues[1] }).toList()
+        val a = (IP4.findAll(s).map { it.groupValues[1] } + IP6.findAll(s).map { it.groupValues[1] }.filter { "::" in it || it.count { c -> c == ':' } == 7 }).toList()
         return a.filter { !isPrivate(it) }
     }
 
@@ -94,7 +94,7 @@ object MailHdr {
         for (r in chron) {
             val by = Regex("(?i)\\bby\\s+([^\\s;()]+)").find(r)?.groupValues?.get(1) ?: ""
             val fr = Regex("(?i)\\bfrom\\s+([^\\s;()]+)").find(r)?.groupValues?.get(1) ?: ""
-            val ip = ips(r.substringBefore(" by ").ifEmpty { r }).firstOrNull() ?: ips(r).firstOrNull() ?: ""
+            val ip = ips(r.substringBefore(" by ").substringBefore(';')).firstOrNull() ?: ""
             val t = parseDate(r.substringAfterLast(';', ""))
             hops.add(Hop(by, fr, ip, t, if (t != null && prev != null) t - prev else null))
             if (t != null) prev = t
