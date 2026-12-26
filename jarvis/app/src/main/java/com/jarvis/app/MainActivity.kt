@@ -265,7 +265,7 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
-        super.onResume(); resumed = true; visible = true; Overlay.hide(); event("perms")
+        super.onResume(); resumed = true; visible = true; Overlay.hide(); event("perms"); event("vis", "on" to true)
         if (Jarvis.prefs.wake && !WakeService.running) WakeService.start(this)
     }
 
@@ -273,7 +273,7 @@ class MainActivity : Activity() {
 
     override fun onStop() { started = false; GestureCam.checkVisible(); super.onStop() }
 
-    override fun onPause() { resumed = false; visible = false; web.removeCallbacks(followPoll); super.onPause() }
+    override fun onPause() { resumed = false; visible = false; web.removeCallbacks(followPoll); event("vis", "on" to false); super.onPause() }
 
     /** After a spoken answer to a voice question: listen once more without a tap (Settings → Поведение). */
     private fun startFollowPoll() {
@@ -327,6 +327,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun busy() = Jarvis.busy
         @JavascriptInterface fun gestures() = GestureCam.on
         @JavascriptInterface fun waking() = WakeService.running
+        // 7.5: looks only: the avatar shows «Говорю» and honours the system «remove animations»
+        @JavascriptInterface fun speaking() = Jarvis.speaking()
+        @JavascriptInterface fun reduceMotion() = runCatching {
+            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
 
         @JavascriptInterface fun commands(): String = Jarvis.store.toJson().toString()
         @JavascriptInterface fun saveCommand(json: String): String = runCatching {

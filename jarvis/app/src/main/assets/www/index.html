@@ -92,17 +92,68 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 .warn{color:var(--gold);font-size:13px;margin-top:6px}.okc{color:var(--ok)}.dq{font:12px ui-monospace,monospace;color:var(--acc2);word-break:break-all;margin:2px 0 6px}
 .kv{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:3px 0;border-bottom:1px dashed rgba(79,210,255,.12)}.kv span:first-child{color:var(--dim)}.rsec ul{margin:6px 0 0;padding-left:16px;font-size:13px;word-break:break-word}
 .new{border-color:var(--gold)}.new:before,.new:after{border-color:var(--gold)}
+
+/* ===== 7.5: depth theme: raised glass cards, pressable buttons, one style on every screen ===== */
+:root{--hi:rgba(168,238,255,.20);--sh1:0 10px 26px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.45);--sh2:0 4px 10px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.5);--shIn:inset 0 2px 6px rgba(0,0,0,.6),inset 0 -1px 0 rgba(168,238,255,.06)}
+header{background:linear-gradient(180deg,rgba(18,36,56,.92),rgba(4,10,18,.88));border-bottom:1px solid rgba(79,210,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.55),inset 0 -1px 0 rgba(168,238,255,.08);position:relative;z-index:2}
+header canvas{width:34px;height:34px;flex:0 0 34px;border-radius:50%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
+nav{background:linear-gradient(180deg,#0d1c2e,#03080f);border-top:1px solid rgba(79,210,255,.16);box-shadow:0 -8px 20px rgba(0,0,0,.55),inset 0 1px 0 var(--hi);padding:4px 6px 2px;gap:4px;position:relative;z-index:2}
+nav button{border-radius:14px;margin:2px 0;transition:transform .12s,background .2s,box-shadow .2s}
+nav button:active{transform:scale(.93)}
+nav button.on{background:linear-gradient(180deg,rgba(79,210,255,.20),rgba(79,210,255,.05));box-shadow:0 4px 12px rgba(0,0,0,.5),inset 0 1px 0 rgba(168,238,255,.35),inset 0 -2px 0 rgba(0,0,0,.35)}
+nav button.on:after{top:auto;bottom:3px;left:38%;right:38%;border-radius:2px}
+nav button span{text-shadow:0 2px 4px rgba(0,0,0,.6)}
+.card{border-radius:16px;border:1px solid rgba(79,210,255,.16);background:linear-gradient(180deg,rgba(22,44,68,.80),rgba(7,17,30,.86) 55%,rgba(4,10,19,.90));
+  box-shadow:var(--sh1),inset 0 1px 0 var(--hi),inset 0 -1px 0 rgba(0,0,0,.5);backdrop-filter:none;-webkit-backdrop-filter:none}
+.card:before{top:0;left:18px;right:18px;width:auto;height:1px;border:0;background:linear-gradient(90deg,transparent,rgba(168,238,255,.6),transparent)}
+.card:after{display:none}
+.card h3{text-shadow:0 0 10px rgba(79,210,255,.45)}
+.new{border-color:rgba(255,179,64,.55)}.new:before{background:linear-gradient(90deg,transparent,rgba(255,179,64,.8),transparent)}
+.btn{position:relative;border-radius:12px;border:1px solid rgba(79,210,255,.26);background:linear-gradient(180deg,#1c3651,#0c1a2b);box-shadow:var(--sh2),inset 0 1px 0 var(--hi),inset 0 -2px 0 rgba(0,0,0,.35);
+  transition:transform .1s ease,box-shadow .1s ease,filter .1s;color:var(--text)}
+.btn:active{transform:translateY(1px) scale(.95);box-shadow:0 1px 2px rgba(0,0,0,.6),inset 0 2px 7px rgba(0,0,0,.6);filter:brightness(.92)}
+.btn.p{background:linear-gradient(180deg,#34acdd,#13618c);border-color:rgba(143,230,255,.75);color:#fff;text-shadow:0 1px 2px rgba(0,30,50,.6);
+  box-shadow:0 5px 14px rgba(0,0,0,.5),0 0 16px rgba(79,210,255,.28),inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(0,20,40,.4)}
+.btn.p:active{box-shadow:0 1px 3px rgba(0,0,0,.6),0 0 8px rgba(79,210,255,.2),inset 0 2px 7px rgba(0,20,40,.6)}
+.btn.r{background:linear-gradient(180deg,#6e1d29,#380b12);border-color:rgba(255,120,130,.45);color:#ffe0e0}
+.btn.s{border-radius:10px}
+.chip{border-radius:20px;border:1px solid rgba(79,210,255,.22);background:linear-gradient(180deg,#172d44,#0a1626);color:#9fbad0;
+  box-shadow:var(--sh2),inset 0 1px 0 var(--hi);transition:transform .1s ease,box-shadow .1s ease}
+.chip:active{transform:translateY(1px) scale(.95);box-shadow:0 1px 2px rgba(0,0,0,.6),inset 0 2px 6px rgba(0,0,0,.55)}
+.chip.on{color:#00131d;background:linear-gradient(180deg,#8fe6ff,#38b9e8);border-color:#a8eeff;box-shadow:0 4px 12px rgba(0,0,0,.45),0 0 14px rgba(79,210,255,.45),inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 0 rgba(0,60,90,.35)}
+.in,.bar input{border-radius:12px;border:1px solid rgba(79,210,255,.18);background:linear-gradient(180deg,#020810,#06111e);box-shadow:var(--shIn)}
+.bar input:focus,.in:focus{border-color:var(--acc);box-shadow:var(--shIn),0 0 0 3px rgba(79,210,255,.14)}
+select.in{background:linear-gradient(180deg,#132538,#08121f);box-shadow:var(--sh2),inset 0 1px 0 var(--hi)}
+#sendBtn{min-width:48px;border-radius:14px}
+.rsec{border-radius:12px;border:1px solid rgba(79,210,255,.14);background:linear-gradient(180deg,rgba(16,32,50,.75),rgba(3,9,17,.8));box-shadow:0 4px 12px rgba(0,0,0,.45),inset 0 1px 0 rgba(168,238,255,.12)}
+.perm{border-bottom:1px solid rgba(79,210,255,.10)}
+progress{border-radius:6px;overflow:hidden;box-shadow:var(--shIn)}
+.m{border-radius:16px;box-shadow:0 6px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08)}
+.m.u{border-bottom-right-radius:6px;background:linear-gradient(160deg,rgba(255,179,64,.28),rgba(255,61,61,.16));border:1px solid rgba(255,179,64,.38)}
+.m.j{position:relative;padding-left:36px;border-bottom-left-radius:6px;border:1px solid rgba(79,210,255,.2);background:linear-gradient(180deg,rgba(22,44,68,.85),rgba(6,16,28,.9));box-shadow:0 6px 14px rgba(0,0,0,.45),0 0 18px rgba(79,210,255,.07),inset 0 1px 0 var(--hi)}
+.m.j:before{content:'';position:absolute;left:10px;top:11px;width:17px;height:17px;border-radius:50%;
+  background:radial-gradient(circle at 38% 34%,#fff 0 14%,#c8f6ff 24%,#4fd2ff 52%,#0b4a72 74%,#06182a 76%,#4fd2ff 80% 86%,#0a1a2a 90%);box-shadow:0 0 9px rgba(79,210,255,.6),0 2px 4px rgba(0,0,0,.6)}
+.m.s,.m.h{box-shadow:none}
+.m.e{background:linear-gradient(180deg,rgba(80,16,22,.85),rgba(40,8,12,.9))}
+.reactor{width:210px;height:210px}
+#av{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#orb{width:110px;height:110px;background:transparent;box-shadow:none;transition:transform .12s;outline:none}
+#orb:after{display:none}
+#orb:active{transform:scale(.94)}
+#orb.on{animation:none}
+@media (prefers-reduced-motion: reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+html.rm *,html.rm *:before,html.rm *:after{animation:none!important;transition:none!important}
 </style>
 </head>
 <body>
 <div class="app">
-  <header><img src="icon-192.png" alt=""><b>ДЖАРВИС</b><span class="st" id="st">онлайн</span><span class="cam" id="camB" style="display:none">📷 жесты</span></header>
+  <header><canvas id="avh" width="68" height="68" aria-hidden="true"></canvas><b>ДЖАРВИС</b><span class="st" id="st">онлайн</span><span class="cam" id="camB" style="display:none">📷 жесты</span></header>
   <main>
     <!-- ===== chat ===== -->
     <section class="tab on" id="t-chat">
       <div class="orbwrap">
         <div class="reactor" id="reactor">
-          <div class="ring r1"></div><div class="ring ticks"></div><div class="ring r2"></div><div class="ring r3"></div><div class="ring r4"></div>
+          <canvas id="av" width="420" height="420" aria-hidden="true"></canvas>
           <button id="orb" aria-label="Говорить"></button>
         </div>
         <div id="partial">Нажми и говори</div>
@@ -396,15 +447,17 @@ window.onJ = function (s) {
   const e = JSON.parse(s);
   switch (e.type) {
     case 'user': add('u', e.text); $('#partial').textContent = ''; break;
-    case 'say': add('j', e.text); break;
+    case 'say': add('j', e.text); AV.sayAt = Date.now(); avKick(); break;
+    case 'say_part': AV.sayAt = Date.now(); avKick(); break;
+    case 'vis': AV.vis = e.on; avKick(); break;
     case 'step': add('s', e.text); break;
     case 'error': add('e', e.text); break;
     case 'hint': $('#partial').textContent = e.text; break;
     case 'partial': $('#partial').textContent = e.text; break;
-    case 'listening': $('#orb').classList.toggle('on', e.on); $('#reactor').classList.toggle('on', e.on); if (e.on) $('#partial').textContent = 'Слушаю…'; break;
-    case 'rms': $('#orb').style.transform = 'scale(' + (1 + Math.max(0, Math.min(10, e.v)) / 60) + ')'; break;
+    case 'listening': $('#orb').classList.toggle('on', e.on); $('#reactor').classList.toggle('on', e.on); AV.listen = e.on; if (e.on) $('#partial').textContent = 'Слушаю…'; avKick(); break;
+    case 'rms': AV.level = Math.max(0, Math.min(1, (e.v + 2) / 12)); AV.levelAt = Date.now(); break;
     case 'busy':
-      busy = e.on; $('#stopBtn').style.display = e.on ? '' : 'none';
+      busy = e.on; avKick(); $('#stopBtn').style.display = e.on ? '' : 'none';
       $('#st').textContent = e.on ? 'обработка' : 'онлайн'; break;
     case 'new_command': showNew(e.cmd); break;
     case 'commands': renderCmds(); break;
@@ -791,6 +844,84 @@ $('#ttsEngine').onchange = e => { J.setPref('ttsEngine', e.target.value); setTim
   add('j', 'Джарвис на связи, к вашим услугам. Нажми на круг и скажи, что сделать: «включи фонарик», «будильник на 7:30», «напиши Маше в телеграм привет», «маршрут до вокзала», «что пишет Маша», «что у меня завтра», «кто звонил». Начни со слова «сам», и я попробую сделать задачу прямо на экране.');
   if (p.backend === 'local' && !m.current) add('e', 'Сначала скачай модель: Настройки → Мозг → «Умнее: 1.5b».');
 })();
+
+// ---------- 7.5: the avatar (a lit core with rings on a canvas; looks only) ----------
+const AV = {listen: false, level: 0, levelAt: 0, sayAt: 0, vis: true, speak: false, raf: 0, last: 0, poll: 0,
+  rm: (() => { try { return !!(J.reduceMotion && J.reduceMotion()); } catch (e) { return false; } })() ||
+      (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)};
+if (AV.rm) document.documentElement.classList.add('rm');
+function avMode() {
+  if (AV.listen) return 'listen';
+  if (AV.speak || Date.now() - AV.sayAt < 900) return 'speak';
+  if (busy) return 'think';
+  return 'idle';
+}
+function avDraw(cv, t, mode, big) {
+  const c = cv.getContext('2d'), w = cv.width, h = cv.height, cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2;
+  c.clearRect(0, 0, w, h);
+  const lv = Date.now() - AV.levelAt < 400 ? AV.level : -1;
+  let br = 0.5;
+  if (!AV.rm) br = mode === 'listen' ? (lv >= 0 ? lv : 0.5 + 0.5 * Math.sin(t * 6)) : mode === 'speak' ? 0.5 + 0.5 * Math.sin(t * 9) : 0.5 + 0.5 * Math.sin(t * 1.6);
+  // soft shadow under the sphere
+  let g = c.createRadialGradient(cx, cy + r * 0.12, r * 0.3, cx, cy + r * 0.12, r * 0.78);
+  g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(cx, cy + r * 0.12, r * 0.78, 0, 7); c.fill();
+  // breathing glow
+  g = c.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
+  g.addColorStop(0, 'rgba(79,210,255,' + (0.35 + 0.35 * br) + ')'); g.addColorStop(0.55, 'rgba(79,210,255,' + (0.08 + 0.1 * br) + ')'); g.addColorStop(1, 'rgba(79,210,255,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill();
+  // metal rim with a lit top edge
+  g = c.createLinearGradient(cx - r * 0.5, cy - r * 0.6, cx + r * 0.5, cy + r * 0.6);
+  g.addColorStop(0, '#b9cbdb'); g.addColorStop(0.45, '#3a4c60'); g.addColorStop(1, '#0e1724');
+  c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r * 0.66, 0, 7); c.fill();
+  g = c.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 0.58);
+  g.addColorStop(0, '#0b3550'); g.addColorStop(0.85, '#06182a'); g.addColorStop(1, '#020a12');
+  c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r * 0.58, 0, 7); c.fill();
+  const spin = AV.rm ? 0 : (mode === 'think' ? t * 2.8 : t * 0.2);
+  c.lineCap = 'round';
+  // rotor segments
+  c.strokeStyle = 'rgba(79,210,255,.85)'; c.lineWidth = r * 0.075; c.shadowColor = '#4fd2ff'; c.shadowBlur = big ? r * 0.08 : 0;
+  c.beginPath(); for (let i = 0; i < 12; i++) { const a = spin + i * Math.PI / 6 + 0.09; c.moveTo(cx + r * 0.49 * Math.cos(a), cy + r * 0.49 * Math.sin(a)); c.arc(cx, cy, r * 0.49, a, a + 0.34); } c.stroke();
+  // counter-rotating outer arcs
+  c.strokeStyle = 'rgba(168,238,255,.6)'; c.lineWidth = r * 0.025;
+  for (let k = 0; k < 2; k++) { const a = -spin * 0.7 + k * Math.PI; c.beginPath(); c.arc(cx, cy, r * 0.76, a, a + 1.2); c.stroke(); }
+  if (big) { c.strokeStyle = 'rgba(255,179,64,.45)'; c.lineWidth = r * 0.012; c.beginPath(); c.arc(cx, cy, r * 0.84, spin * 0.3, spin * 0.3 + 0.8); c.stroke(); }
+  // speaking: a wave of light running outward
+  if (mode === 'speak' && !AV.rm) { const k = (t * 1.4) % 1; c.strokeStyle = 'rgba(143,230,255,' + (0.7 * (1 - k)) + ')'; c.lineWidth = r * 0.035; c.beginPath(); c.arc(cx, cy, r * (0.38 + 0.55 * k), 0, 7); c.stroke(); }
+  c.shadowBlur = 0;
+  // the core
+  const cr = r * (0.33 + 0.05 * br);
+  g = c.createRadialGradient(cx - cr * 0.3, cy - cr * 0.35, cr * 0.05, cx, cy, cr);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, '#c8f6ff'); g.addColorStop(0.7, '#4fd2ff'); g.addColorStop(1, '#0b4a72');
+  c.shadowColor = '#4fd2ff'; c.shadowBlur = r * 0.25; c.fillStyle = g; c.beginPath(); c.arc(cx, cy, cr, 0, 7); c.fill(); c.shadowBlur = 0;
+  // specular highlight
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(cx - cr * 0.3, cy - cr * 0.5, cr * 0.32, cr * 0.16, -0.4, 0, 7); c.fill();
+}
+function avFrame(ts) {
+  AV.raf = 0;
+  if (!AV.vis || document.hidden) return;
+  const chat = $('#t-chat').classList.contains('on'), mode = avMode(), t = ts / 1000;
+  const step = chat ? 33 : 120;                       // ~30 fps on the chat, a slow tick for the header elsewhere
+  if (ts - AV.last >= step) {
+    AV.last = ts;
+    if (chat) avDraw($('#av'), t, mode, true);
+    avDraw($('#avh'), t, mode, false);
+  }
+  if (!AV.rm) AV.raf = requestAnimationFrame(avFrame);
+}
+function avKick() {
+  if (AV.rm) { const m = avMode(); avDraw($('#avh'), 0, m, false); if ($('#t-chat').classList.contains('on')) avDraw($('#av'), 0, m, true); return; }
+  if (!AV.raf && AV.vis && !document.hidden) AV.raf = requestAnimationFrame(avFrame);
+}
+// «Говорю»: the voice itself, checked a few times a second only while the app is on screen
+AV.poll = setInterval(() => {
+  if (!AV.vis || document.hidden) return;
+  let s = false; try { s = !!(J.speaking && J.speaking()); } catch (e) {}
+  if (s !== AV.speak) { AV.speak = s; avKick(); }
+}, 400);
+document.addEventListener('visibilitychange', avKick);
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => setTimeout(avKick, 0)));
+avKick();
 </script>
 </body>
 </html>

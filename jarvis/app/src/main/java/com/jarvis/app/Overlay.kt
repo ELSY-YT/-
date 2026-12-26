@@ -49,18 +49,30 @@ class Panel(private val ctx: Context, val compact: Boolean, private val onMic: (
     private var quietSince = 0L
     private var closed = false
     private var live = false
+    /** 7.5: the avatar; still in the compact (game) variant. */
+    private val orb = OrbView(ctx, still = compact)
 
     val view: LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         val d = ctx.resources.displayMetrics.density
         val p = (14 * d).toInt(); setPadding(p, (10 * d).toInt(), p, (10 * d).toInt())
-        background = GradientDrawable().apply { setColor(Color.parseColor("#f00d1424")); cornerRadius = 20 * d }
-        elevation = 12 * d
-        addView(cam); addView(state); addView(user); addView(answer)
+        // 7.5: raised glass panel: dark gradient, a lit edge, a soft shadow
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#F2152B42"), Color.parseColor("#F20B1728"), Color.parseColor("#F205090F"))).apply {
+            cornerRadius = 22 * d; setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#664FD2FF"))
+        }
+        elevation = 16 * d
+        addView(cam)
+        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val os = ((if (compact) 26 else 44) * d).toInt()
+        head.addView(orb, LinearLayout.LayoutParams(os, os).apply { marginEnd = (10 * d).toInt() })
+        head.addView(state, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(head); addView(user); addView(answer)
+        state.setShadowLayer(8 * d, 0f, 0f, Color.parseColor("#994FD2FF"))
         if (compact) { state.textSize = 12f; user.visibility = View.GONE; answer.maxLines = 2 }
         else {
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, (8 * d).toInt(), 0, 0) }
-            row.addView(btn("🎤 Микрофон") { onMic() }); row.addView(btn("Открыть") { onOpen() }); row.addView(btn("Закрыть") { onClose() })
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, (10 * d).toInt(), 0, 0) }
+            row.addView(btn("🎤 Микрофон", true) { onMic() }); row.addView(btn("Открыть") { onOpen() }); row.addView(btn("Закрыть") { onClose() })
             addView(row)
         }
         setOnTouchListener(object : View.OnTouchListener {
@@ -79,11 +91,41 @@ class Panel(private val ctx: Context, val compact: Boolean, private val onMic: (
     }
 
     private fun tv(size: Float, color: String) = TextView(ctx).apply { textSize = size; setTextColor(Color.parseColor(color)); maxLines = 6 }
-    private fun btn(t: String, f: () -> Unit) = TextView(ctx).apply {
-        text = t; textSize = 13f; setTextColor(Color.parseColor("#4fc3f7")); setPadding(0, 6, 36, 6); setOnClickListener { f() }
+    /** 7.5: raised pill buttons that visibly sink when pressed. */
+    private fun btn(t: String, primary: Boolean = false, f: () -> Unit) = TextView(ctx).apply {
+        val d = ctx.resources.displayMetrics.density
+        text = t; textSize = 13f; setTextColor(Color.parseColor(if (primary) "#FFFFFF" else "#A8EEFF"))
+        setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            if (primary) intArrayOf(Color.parseColor("#FF2F9FD0"), Color.parseColor("#FF125E86"))
+            else intArrayOf(Color.parseColor("#FF1C3148"), Color.parseColor("#FF0C1726"))).apply {
+            cornerRadius = 18 * d; setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor(if (primary) "#AA8FE6FF" else "#554FD2FF"))
+        }
+        elevation = 4 * d
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() }
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.94f).scaleY(0.94f).translationZ(-3 * d).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).translationZ(0f).setDuration(120).start()
+            }
+            false
+        }
+        setOnClickListener { f() }
     }
 
-    fun listening() { quietSince = 0; live = true; state.text = "Слушаю…" }
+    /** 7.5: the avatar follows what the panel already shows; looks only. */
+    private fun orbMode() {
+        orb.mode = when {
+            Jarvis.speaking() -> OrbView.Mode.SPEAK
+            Jarvis.busy -> OrbView.Mode.THINK
+            live -> OrbView.Mode.LISTEN
+            else -> OrbView.Mode.IDLE
+        }
+    }
+    /** 7.5: 0..1 microphone level for the avatar (only QuickActivity's own recognizer reports one). */
+    fun level(v: Float) { orb.level = v }
+
+    fun listening() { quietSince = 0; live = true; state.text = "Слушаю…"; orbMode() }
     fun heard(t: String) { user.text = "«$t»" }
     fun note(t: String) { quietSince = 0; answer.text = t }
 
@@ -98,6 +140,11 @@ class Panel(private val ctx: Context, val compact: Boolean, private val onMic: (
             "step" -> if (answer.text.isEmpty()) state.text = o.optString("text").take(60)
             "error" -> { state.text = "Джарвис"; answer.text = o.optString("text") }
         }
+        when (o.optString("type")) {
+            "user" -> { live = false; orb.mode = OrbView.Mode.THINK }
+            "say_part" -> orb.mode = OrbView.Mode.SPEAK
+            "say", "error" -> { live = false; orbMode() }
+        }
         arm()
     }
 
@@ -107,6 +154,7 @@ class Panel(private val ctx: Context, val compact: Boolean, private val onMic: (
         override fun run() {
             if (closed) return
             cam.visibility = if (GestureCam.on) View.VISIBLE else View.GONE
+            if (!live || Jarvis.speaking() || Jarvis.busy) orbMode()
             // 6.3: gestures work while the window is open, so it stays open while the camera is on
             if (Jarvis.busy || Jarvis.speaking() || GestureCam.on) { quietSince = 0; h.postDelayed(this, 1000); return }
             val now = SystemClock.elapsedRealtime()
@@ -303,7 +351,7 @@ class QuickActivity : Activity() {
     private val l = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {}
         override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onRmsChanged(rmsdB: Float) { panel?.level(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onPartialResults(partialResults: Bundle?) {
