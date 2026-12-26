@@ -152,7 +152,6 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "news" -> news(s.v)
         "mynet" -> mynet()
         "archive" -> archive(s.v)
-        "subs" -> subs(s.v)
         "sos" -> sos(s.v)
         "drive" -> drive(s.v)
         // 6.7: the full run asks once («Проверяю только открытые источники. Продолжить?») and starts only after a spoken «да»
@@ -667,17 +666,6 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
             say(line); return line
         }
         say(if (net) "Не получилось получить новости, сэр." else "Для новостей нужен интернет, сэр."); return "нет новостей"
-    }
-
-    private fun subs(host: String): String {
-        val r = runCatching {
-            val c = java.net.URL("https://crt.sh/?q=%25." + Uri.encode(host) + "&output=json&exclude=expired&deduplicate=Y").openConnection() as java.net.HttpURLConnection
-            c.connectTimeout = 5000; c.readTimeout = 15000; c.setRequestProperty("User-Agent", "Jarvis/7.5")
-            c.inputStream.bufferedReader().readText().take(6_000_000)
-        }
-        val line = if (r.isFailure) (if (r.exceptionOrNull() is java.io.IOException && r.exceptionOrNull() !is java.net.SocketTimeoutException) Subs.OFFLINE else Subs.FAIL)
-            else FullRecon.crtNames(r.getOrThrow(), host, 200).let { Subs.speech(host, it.first, it.second) }
-        say(line); return line
     }
 
     private fun archive(host: String): String {

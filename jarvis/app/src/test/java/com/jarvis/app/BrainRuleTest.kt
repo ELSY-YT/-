@@ -946,15 +946,6 @@ class BrainRuleTest {
         assertNull(MyNet.speech(org.json.JSONObject("{\"status\":\"fail\"}")))
     }
 
-    @Test fun subs_voice() {
-        assertEquals("example.com", Subs.parse("найди поддомены example.com")); assertEquals("a.ru", Subs.parse("поддомены сайта a.ru")); assertNull(Subs.parse("поддомены"))
-        eq("поддомены example.com", "subs example.com")
-        val j = "[{\"name_value\":\"mail.a.ru\\nwww.a.ru\",\"common_name\":\"a.ru\"}]"
-        val n = FullRecon.crtNames(j, "a.ru")
-        assertTrue(Subs.speech("a.ru", n.first, n.second).contains("mail, www"))
-        assertTrue(Subs.speech("a.ru", emptyList(), 0).contains("не нашлось"))
-    }
-
     @Test fun archive_voice() {
         assertEquals("example.com", Archive.parse("есть ли архив сайта example.com")); assertEquals("example.com", Archive.parse("как выглядел сайт example.com раньше"))
         assertEquals("a.ru", Archive.parse("старая версия сайта a.ru")); assertNull(Archive.parse("открой архив")); eq("архив сайта example.com", "archive example.com")
