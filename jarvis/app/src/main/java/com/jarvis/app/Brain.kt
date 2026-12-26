@@ -1524,6 +1524,7 @@ ${actionList()}${commandList()}"""
         Drive.parse(t0)?.let { return Step("drive", it) }
         // 6.8: «проверь номер …», «чей это код +44», «это мошенники?», «дорки для example.com», «разбери фото», «убери геометку с фото»
         MailHdr.parse(clause)?.let { return it }
+        LinkCheck.parse(clause)?.let { return it }
         OsintRules.parse(clause)?.let { return it }
         // 6.7: «полный разбор example.com», «разбор айпи …», «проверь сайт …», «проверь меня» (only the user's own saved data)
         FullRecon.parse(clause)?.let { return when (it) {

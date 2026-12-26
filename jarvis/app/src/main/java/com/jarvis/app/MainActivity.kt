@@ -390,6 +390,7 @@ class MainActivity : Activity() {
             val d = Dorks.target(domain) ?: return JSONObject().put("error", Dorks.ONLY_DOMAIN).toString()
             return Dorks.json(d).put("first", !Jarvis.prefs.dorkWarned).toString()
         }
+        @JavascriptInterface fun linkCheck(text: String): String = LinkCheck.json(LinkCheck.analyze(text)).toString()
         @JavascriptInterface fun mailCheck(text: String): String = MailHdr.json(MailHdr.analyze(text)).toString()
         @JavascriptInterface fun dorkUrl(engine: String, q: String): String = Dorks.url(engine, q)
         @JavascriptInterface fun openExt(url: String) = runOnUiThread {

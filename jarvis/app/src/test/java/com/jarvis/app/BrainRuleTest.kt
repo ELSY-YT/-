@@ -924,4 +924,17 @@ class BrainRuleTest {
         assertEquals("osint", MailHdr.parse("Джарвис, разбери заголовки письма")?.a); assertEquals("osint", MailHdr.parse("это фишинг")?.a)
         assertNull(MailHdr.parse("открой почту")); assertEquals(MailHdr.NEED, MailHdr.speech(MailHdr.analyze("hello")))
     }
+
+    @Test fun link_check() {
+        val bad = LinkCheck.analyze("http://sberbank-login.xyz/verify")
+        assertTrue(bad.ok); assertEquals("danger", LinkCheck.verdict(bad)); assertEquals("sberbank-login.xyz", bad.host)
+        assertEquals("danger", LinkCheck.verdict(LinkCheck.analyze("https://192.168.4.4/login")))
+        assertEquals("danger", LinkCheck.verdict(LinkCheck.analyze("https://google.com@evil.net/x")))
+        assertEquals("ok", LinkCheck.verdict(LinkCheck.analyze("https://www.sberbank.ru/ru/person")))
+        assertTrue(LinkCheck.analyze("https://bit.ly/3abc").flags.any { it.contains("Сокращённая") })
+        assertTrue(!LinkCheck.analyze("привет, как дела").ok)
+        assertEquals("osint", LinkCheck.parse("Джарвис, проверь ссылку")?.a); assertEquals("link|", LinkCheck.parse("безопасна ли эта ссылка")?.v)
+        assertEquals("link|https://a.ru/x", LinkCheck.parse("проверь ссылку https://a.ru/x")?.v)
+        assertNull(LinkCheck.parse("открой ссылку")); assertEquals(LinkCheck.NEED, LinkCheck.speech(LinkCheck.analyze("")))
+    }
 }

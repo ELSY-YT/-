@@ -157,7 +157,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
     <!-- ===== 6.7: recon ===== -->
     <section class="tab" id="t-recon">
       <div class="row" id="rcTabs" style="margin-top:4px">
-        <span class="chip on" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span><span class="chip" data-p="mail">Письмо</span>
+        <span class="chip on" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span><span class="chip" data-p="mail">Письмо</span><span class="chip" data-p="link">Ссылка</span>
       </div>
       <div class="rpane" id="rp-full">
       <div class="card">
@@ -182,6 +182,16 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
           <div class="row" style="margin-top:8px"><button class="btn p" id="phGo">Проверить</button></div>
         </div>
         <div id="phOut"></div>
+      </div>
+
+      <div class="rpane" id="rp-link" style="display:none">
+        <div class="card">
+          <h3>Проверка ссылки</h3>
+          <div class="dim">Разбор по тексту адреса, без перехода по ссылке: сокращатели, подмена букв, чужой бренд, IP вместо названия.</div>
+          <input class="in" id="lkU" placeholder="https://..." autocomplete="off" autocapitalize="off" style="margin-top:10px">
+          <div class="row" style="margin-top:8px"><button class="btn p" id="lkGo">Проверить</button></div>
+        </div>
+        <div id="lkOut"></div>
       </div>
 
       <div class="rpane" id="rp-mail" style="display:none">
@@ -587,6 +597,7 @@ function onOsint(e) {
     case 'phone': rcPane('phone'); if (e.data && e.data.input) $('#phN').value = e.data.input; renderPhone(e.data); break;
     case 'dorks': rcPane('dork'); $('#dkD').value = e.data.domain; renderDorks(e.data); break;
     case 'mail': rcPane('mail'); renderMail(e.data); break;
+    case 'link': rcPane('link'); if (e.data && e.data.url) $('#lkU').value = e.data.url; renderLink(e.data); break;
     case 'photo': rcPane('photo'); renderPhoto(e.data); break;
     case 'cleanSaf': rcPane('photo'); $('#pfMsg').textContent = 'Нажмите «Очистить метаданные» и выберите, куда сохранить копию.'; break;
     case 'cleaned': rcPane('photo');
@@ -621,6 +632,18 @@ function renderPhone(d) {
 }
 // ----- письмо -----
 $('#mlGo').onclick = () => { const t = $('#mlT').value; if (!t.trim()) return; try { renderMail(JSON.parse(J.mailCheck(t))); } catch (e) {} };
+$('#lkGo').onclick = () => { const t = $('#lkU').value; if (!t.trim()) return; try { renderLink(JSON.parse(J.linkCheck(t))); } catch (e) {} };
+$('#lkU').addEventListener('keydown', e => { if (e.key === 'Enter') $('#lkGo').click(); });
+function renderLink(d) {
+  if (!d) return;
+  if (!d.ok) { $('#lkOut').innerHTML = '<div class="card"><div class="warn">' + esc(d.error) + '</div></div>'; return; }
+  const vt = { danger: 'Похоже на обман', warn: 'Есть сомнения', weak: 'Мелкое замечание', ok: 'Явных признаков нет' }[d.verdict] || '';
+  let h = '<div class="card"><h3>' + esc(vt) + '</h3>' + kv('Сайт', d.host);
+  h += '<div class="rsec"><b>Признаки</b><ul>' + (d.flags.length ? d.flags.map(x => '<li>' + esc(x) + '</li>').join('') : '<li>Явных признаков обмана нет.</li>') + '</ul></div>';
+  h += '<div class="row" style="margin-top:8px"><button class="btn lkO" data-u="' + esc(d.archive) + '">Архив сайта</button><button class="btn lkO" data-u="' + esc(d.urlscan) + '">Сканы urlscan</button></div>';
+  $('#lkOut').innerHTML = h + '<div class="dim" style="margin-top:6px">' + esc(d.note) + '</div></div>';
+  document.querySelectorAll('.lkO').forEach(b => b.onclick = () => J.openExt(b.dataset.u));
+}
 function renderMail(d) {
   if (!d) return;
   if (!d.ok) { $('#mlOut').innerHTML = '<div class="card"><div class="warn">' + esc(d.error) + '</div></div>'; return; }

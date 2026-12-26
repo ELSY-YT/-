@@ -612,6 +612,18 @@ object Jarvis {
                 Trace.add("osint", "заголовки: spf=${r.spf} dkim=${r.dkim} dmarc=${r.dmarc} признаков ${r.flags.size}")
                 return "разбор заголовков"
             }
+            "link" -> {
+                val t = rest.ifBlank { runCatching {
+                    (app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+                        ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString()
+                }.getOrNull().orEmpty() }
+                emit("tab", "t" to "recon")
+                val r = LinkCheck.analyze(t)
+                emit("osint", "ev" to "link", "data" to LinkCheck.json(r))
+                say(LinkCheck.speech(r))
+                Trace.add("osint", "ссылка ${r.host} признаков ${r.flags.size}")
+                return if (r.ok) "ссылка ${r.host}" else "нет ссылки"
+            }
             "dorks" -> {
                 if (rest.isEmpty()) { actions.onAsk?.invoke("дорки для", Dorks.ASK) ?: say(Dorks.ASK); return "спросил домен" }
                 val first = !prefs.dorkWarned
