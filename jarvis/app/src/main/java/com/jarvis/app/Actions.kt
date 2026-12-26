@@ -150,6 +150,7 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
         "weather" -> weather(s.v).also(say)
         "translate" -> translate(s.v)
         "news" -> news(s.v)
+        "mynet" -> mynet()
         "sos" -> sos(s.v)
         "drive" -> drive(s.v)
         // 6.7: the full run asks once («Проверяю только открытые источники. Продолжить?») and starts only after a spoken «да»
@@ -664,6 +665,16 @@ class Actions(private val ctx: Context, private val store: CommandStore, private
             say(line); return line
         }
         say(if (net) "Не получилось получить новости, сэр." else "Для новостей нужен интернет, сэр."); return "нет новостей"
+    }
+
+    private fun mynet(): String {
+        val r = runCatching {
+            val c = java.net.URL("http://ip-api.com/json/?fields=status,country,city,isp,mobile,proxy,hosting,query&lang=ru").openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 5000; c.readTimeout = 6000; c.setRequestProperty("User-Agent", "Jarvis/7.2")
+            JSONObject(c.inputStream.bufferedReader().readText())
+        }
+        val line = if (r.isFailure) MyNet.OFFLINE else (MyNet.speech(r.getOrThrow()) ?: MyNet.FAIL)
+        say(line); return line
     }
 
     private fun shopDo(v: String): String {

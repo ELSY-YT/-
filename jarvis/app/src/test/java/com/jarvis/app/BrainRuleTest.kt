@@ -937,4 +937,12 @@ class BrainRuleTest {
         assertEquals("link|https://a.ru/x", LinkCheck.parse("проверь ссылку https://a.ru/x")?.v)
         assertNull(LinkCheck.parse("открой ссылку")); assertEquals(LinkCheck.NEED, LinkCheck.speech(LinkCheck.analyze("")))
     }
+
+    @Test fun my_net() {
+        assertEquals("me", MyNet.parse("какой у меня айпи")); assertEquals("me", MyNet.parse("работает ли впн?")); assertEquals("me", MyNet.parse("что видно обо мне в сети"))
+        assertNull(MyNet.parse("разбор айпи 8.8.8.8")); assertEquals("mynet", Brain.rule("какой у меня айпи")?.a)
+        val j = org.json.JSONObject("{\"status\":\"success\",\"query\":\"1.2.3.4\",\"city\":\"Казань\",\"country\":\"Россия\",\"isp\":\"Z\",\"proxy\":true}")
+        assertTrue(MyNet.speech(j)!!.contains("1.2.3.4") && MyNet.speech(j)!!.contains("VPN"))
+        assertNull(MyNet.speech(org.json.JSONObject("{\"status\":\"fail\"}")))
+    }
 }
