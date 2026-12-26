@@ -909,4 +909,19 @@ class BrainRuleTest {
         assertTrue(PhotoMeta.speech(4000, 3000, "", "", true).contains("есть геометка"))
         assertTrue(PhotoMeta.GEO_CHECKLIST.size >= 6)
     }
+
+    @Test fun mail_headers() {
+        val h = "Received: from mail.evil.ru (mail.evil.ru [203.0.113.7])\n\tby mx.google.com with ESMTPS; Fri, 25 Dec 2026 10:00:00 +0000\n" +
+            "Received: from localhost (10.0.0.5) by mail.evil.ru; Fri, 25 Dec 2026 08:00:00 +0000\n" +
+            "Authentication-Results: mx.google.com; spf=fail smtp.mailfrom=evil.ru; dkim=none; dmarc=fail header.from=bank.com\n" +
+            "Return-Path: <x@evil.ru>\nFrom: Bank <support@bank.com>\nReply-To: <help@other.net>\nSubject: Срочно\n\nbody"
+        assertTrue(MailHdr.looksLikeHeaders(h)); assertTrue(!MailHdr.looksLikeHeaders("привет, как дела"))
+        val r = MailHdr.analyze(h)
+        assertTrue(r.ok); assertEquals("fail", r.spf); assertEquals("fail", r.dmarc); assertEquals("203.0.113.7", r.originIp)
+        assertEquals(2, r.hops.size); assertEquals(7200L, r.hops[1].delaySec)
+        assertTrue(r.flags.size >= 4); assertTrue(MailHdr.isPrivate("192.168.1.1") && !MailHdr.isPrivate("8.8.8.8"))
+        assertTrue(MailHdr.speech(r).contains("Внимание"))
+        assertEquals("osint", MailHdr.parse("Джарвис, разбери заголовки письма")?.a); assertEquals("osint", MailHdr.parse("это фишинг")?.a)
+        assertNull(MailHdr.parse("открой почту")); assertEquals(MailHdr.NEED, MailHdr.speech(MailHdr.analyze("hello")))
+    }
 }

@@ -599,6 +599,19 @@ object Jarvis {
                 Trace.add("osint", "номер ${r.e164} ${r.typeCode} признаков ${r.signs.size}")
                 return "номер ${r.e164.ifEmpty { "?" }}"
             }
+            "mail" -> {
+                val t = runCatching {
+                    (app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+                        ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString()
+                }.getOrNull().orEmpty()
+                emit("tab", "t" to "recon")
+                if (!MailHdr.looksLikeHeaders(t)) { emit("osint", "ev" to "mail", "data" to JSONObject().put("ok", false).put("error", MailHdr.NEED)); say(MailHdr.NEED); return "нет заголовков в буфере" }
+                val r = MailHdr.analyze(t)
+                emit("osint", "ev" to "mail", "data" to MailHdr.json(r))
+                say(MailHdr.speech(r))
+                Trace.add("osint", "заголовки: spf=${r.spf} dkim=${r.dkim} dmarc=${r.dmarc} признаков ${r.flags.size}")
+                return "разбор заголовков"
+            }
             "dorks" -> {
                 if (rest.isEmpty()) { actions.onAsk?.invoke("дорки для", Dorks.ASK) ?: say(Dorks.ASK); return "спросил домен" }
                 val first = !prefs.dorkWarned

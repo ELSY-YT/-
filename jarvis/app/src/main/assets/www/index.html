@@ -157,7 +157,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
     <!-- ===== 6.7: recon ===== -->
     <section class="tab" id="t-recon">
       <div class="row" id="rcTabs" style="margin-top:4px">
-        <span class="chip on" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span>
+        <span class="chip on" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span><span class="chip" data-p="mail">Письмо</span>
       </div>
       <div class="rpane" id="rp-full">
       <div class="card">
@@ -184,6 +184,15 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
         <div id="phOut"></div>
       </div>
 
+      <div class="rpane" id="rp-mail" style="display:none">
+        <div class="card">
+          <h3>Заголовки письма</h3>
+          <div class="dim">Вставьте заголовки («Показать оригинал»). Разбор на телефоне, без запросов в сеть: SPF, DKIM, DMARC, путь письма, задержки.</div>
+          <textarea class="in" id="mlT" rows="6" placeholder="Received: from ..." style="margin-top:10px"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn p" id="mlGo">Разобрать</button></div>
+        </div>
+        <div id="mlOut"></div>
+      </div>
       <div class="rpane" id="rp-dork" style="display:none">
         <div class="card">
           <h3>Дорки</h3>
@@ -577,6 +586,7 @@ function onOsint(e) {
   switch (e.ev) {
     case 'phone': rcPane('phone'); if (e.data && e.data.input) $('#phN').value = e.data.input; renderPhone(e.data); break;
     case 'dorks': rcPane('dork'); $('#dkD').value = e.data.domain; renderDorks(e.data); break;
+    case 'mail': rcPane('mail'); renderMail(e.data); break;
     case 'photo': rcPane('photo'); renderPhoto(e.data); break;
     case 'cleanSaf': rcPane('photo'); $('#pfMsg').textContent = 'Нажмите «Очистить метаданные» и выберите, куда сохранить копию.'; break;
     case 'cleaned': rcPane('photo');
@@ -608,6 +618,17 @@ function renderPhone(d) {
   }
   $('#phOut').innerHTML = h + '</div>';
   document.querySelectorAll('.phS').forEach(b => b.onclick = () => J.openExt(b.dataset.u));
+}
+// ----- письмо -----
+$('#mlGo').onclick = () => { const t = $('#mlT').value; if (!t.trim()) return; try { renderMail(JSON.parse(J.mailCheck(t))); } catch (e) {} };
+function renderMail(d) {
+  if (!d) return;
+  if (!d.ok) { $('#mlOut').innerHTML = '<div class="card"><div class="warn">' + esc(d.error) + '</div></div>'; return; }
+  let h = '<div class="card"><h3>' + esc(d.subject || 'Письмо') + '</h3>' + kv('От', d.from) + kv('SPF', d.spf) + kv('DKIM', d.dkim) + kv('DMARC', d.dmarc)
+    + kv('Первый внешний IP', d.originIp) + kv('Путь занял', d.total);
+  h += '<div class="rsec"><b>Признаки</b><ul>' + (d.flags.length ? d.flags.map(x => '<li>' + esc(x) + '</li>').join('') : '<li>Явных признаков подделки нет.</li>') + '</ul></div>';
+  if (d.hops.length) h += '<div class="rsec"><b>Путь письма</b>' + d.hops.map(x => '<div class="dq">' + x.n + '. ' + esc((x.from || '?') + ' → ' + (x.by || '?') + (x.ip ? ' [' + x.ip + ']' : '') + (x.delay ? ' · +' + x.delay : '')) + '</div>').join('') + '</div>';
+  $('#mlOut').innerHTML = h + '<div class="dim" style="margin-top:6px">' + esc(d.note) + '</div></div>';
 }
 // ----- дорки -----
 let dkEngine = 'google', dkData = null;
