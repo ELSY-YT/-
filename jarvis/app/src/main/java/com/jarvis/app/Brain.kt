@@ -1522,7 +1522,7 @@ ${actionList()}${commandList()}"""
         Translate.parse(t0)?.let { return Step("translate", it) }
         News.parse(t0)?.let { return Step("news", it) }
         MyNet.parse(t0)?.let { return Step("mynet", it) }
-        Archive.parse(t0)?.let { return Step("archive", it) }
+        Archive.parse(clause)?.let { return Step("archive", it) }
         Sos.parse(t0)?.let { return Step("sos", it) }
         Drive.parse(t0)?.let { return Step("drive", it) }
         // 6.8: «проверь номер …», «чей это код +44», «это мошенники?», «дорки для example.com», «разбери фото», «убери геометку с фото»
