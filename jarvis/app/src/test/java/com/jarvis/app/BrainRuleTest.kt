@@ -693,6 +693,14 @@ class BrainRuleTest {
         assertEquals(true to 1, Sos.PATTERN.first()); assertEquals(false to 4, Sos.PATTERN.last())
     }
 
+    @Test fun note_dictation() {
+        assertEquals(Step("ask", "запиши заметку|Диктуйте, сэр, я слушаю."), brain.rule("запиши заметку"))
+        assertEquals("ask", brain.rule("продиктую заметку")?.a)
+        assertEquals("ask", brain.rule("диктофон")?.a)
+        assertEquals(Step("note", "купить хлеб"), brain.rule("запиши заметку купить хлеб"))
+        assertEquals(Step("note", "позвонить врачу завтра"), brain.resolveAsk("запиши заметку", "позвонить врачу завтра"))
+    }
+
     // ---------- 6.7: Recon, full run ----------
 
     @Test fun recon_full_cmds() {
