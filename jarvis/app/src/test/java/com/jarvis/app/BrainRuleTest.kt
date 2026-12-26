@@ -945,4 +945,73 @@ class BrainRuleTest {
         assertTrue(MyNet.speech(j)!!.contains("1.2.3.4") && MyNet.speech(j)!!.contains("VPN"))
         assertNull(MyNet.speech(org.json.JSONObject("{\"status\":\"fail\"}")))
     }
+
+    @Test fun all_check_detect() {
+        assertEquals("domain", AllCheck.detect("example.com"))
+        assertEquals("ip", AllCheck.detect("8.8.8.8"))
+        assertEquals("url", AllCheck.detect("https://sberbank-login.xyz/verify?id=1"))
+        assertEquals("phone", AllCheck.detect("+7 912 345-67-89"))
+        assertEquals("email", AllCheck.detect("support@bank.com"))
+        val h = "Received: from mail.evil.ru (mail.evil.ru [203.0.113.7])\n\tby mx.google.com with ESMTPS; Fri, 25 Dec 2026 10:00:00 +0000\n" +
+            "Authentication-Results: mx.google.com; spf=fail smtp.mailfrom=evil.ru; dkim=none; dmarc=fail header.from=bank.com\n" +
+            "Return-Path: <x@evil.ru>\nFrom: Bank <support@bank.com>\nSubject: Срочно\n\nПерейдите https://bank-secure.top/login"
+        assertEquals("headers", AllCheck.detect(h))
+        val he = AllCheck.extract(h)
+        assertEquals("headers", he[0].kind)
+        assertTrue(he.any { it.kind == "maildomain" && it.value == "bank.com" }); assertTrue(he.any { it.kind == "maildomain" && it.value == "evil.ru" })
+        assertTrue(he.any { it.kind == "ip" && it.value == "203.0.113.7" }); assertTrue(he.any { it.kind == "url" && it.value == "https://bank-secure.top/login" })
+        assertEquals("mixed", AllCheck.detect("Ваша карта заблокирована, звоните +7 912 345-67-89 или зайдите на sberbank-help.top"))
+        assertEquals("none", AllCheck.detect("привет, как дела? встречаемся в 10.30, файл отчет.pdf, версия 7.2"))
+        assertEquals("none", AllCheck.detect("   "))
+        assertEquals("osint all|", r("Джарвис, разбери это")); assertEquals("osint all|", r("разбери всё")); assertEquals("osint all|", r("разобрать всё"))
+        eq("разбери фото", "osint photo|analyze"); eq("проверь ссылку", "osint link|")
+    }
+
+    @Test fun all_check_extract() {
+        val t = "Мама, это я, новый номер +7 912 345-67-89, переведи на https://bit.ly/3abc, почта ivan.petrov@mail-help.ru, сайт example.org, сервер 93.184.216.34 и 192.168.1.1"
+        val e = AllCheck.extract(t)
+        assertEquals(listOf("phone", "url", "maildomain", "domain", "ip"), e.map { it.kind })
+        assertEquals("mail-help.ru", e[2].value)
+        assertTrue(e.none { "ivan" in it.value })  // only the domain of an email, never the person
+        assertTrue(e.none { it.value == "192.168.1.1" })
+        // a URL and the same bare domain are one site; at most 10
+        assertEquals(1, AllCheck.extract("https://example.com/a и example.com").size)
+        val many = (1..15).joinToString(" ") { "site$it.com" }
+        assertEquals(10, AllCheck.extract(many).size)
+        // tools per kind
+        assertEquals(listOf("link", "full", "dorks"), AllCheck.plan(e[1])); assertEquals(listOf("full", "dorks"), AllCheck.plan(e[3]))
+        assertEquals(listOf("full"), AllCheck.plan(e[4])); assertEquals(listOf("mx"), AllCheck.plan(e[2]))
+        // offline parts work without the network
+        val secs = e.flatMap { AllCheck.offline(it, false) }
+        assertTrue(secs.any { it.title.startsWith("Ссылка") && it.level >= 1 }); assertTrue(secs.any { it.title.startsWith("Дорки: example.org") })
+        val off = secs + AllCheck.pendingSection("example.org", false, AllCheck.NET_OFF)
+        val said = AllCheck.speech(e, off)
+        assertTrue(said.startsWith("Итог: подозрительно") || said.startsWith("Итог: опасно")); assertTrue(said.contains("нет сети"))
+        val rep = AllCheck.report(e, off, said, "сегодня")
+        assertEquals("all", rep.optString("kind")); assertTrue(rep.optJSONArray("sections")!!.length() == off.size + 1)
+        assertTrue(FullRecon.markdown(rep).contains("Итог"))
+        // dangerous link → «опасно»
+        val d = AllCheck.extract("http://sberbank-login.xyz/verify")
+        assertTrue(AllCheck.speech(d, d.flatMap { AllCheck.offline(it, false) }).startsWith("Итог: опасно"))
+        // a clean-looking number alone → «безопасно»
+        val p = AllCheck.extract("+7 912 345-67-89")
+        assertTrue(AllCheck.speech(p, p.flatMap { AllCheck.offline(it, false) }).startsWith("Итог: безопасно"))
+        // network judge: a fresh domain is suspicious
+        val rs = listOf(FullRecon.Res("rdap", "RDAP", "ок", org.json.JSONObject().put("created", "2026-12-20")))
+        assertEquals(1, AllCheck.netJudge("x.top", rs, false, "2026-12-26").first)
+        assertEquals(0, AllCheck.netJudge("x.top", listOf(FullRecon.Res("rdap", "RDAP", "ок", org.json.JSONObject().put("created", "2010-01-01"))), false, "2026-12-26").first)
+    }
+
+    @Test fun all_check_phone_no_owner() {
+        val e = AllCheck.extract("звонили из банка с +371 20000000, кто владелец?")
+        val ph = e.single { it.kind == "phone" }
+        assertEquals(listOf("phone"), AllCheck.plan(ph))
+        for (k in listOf("url", "domain", "ip", "maildomain", "phone", "headers"))
+            assertTrue(AllCheck.plan(AllCheck.Ent(k, "x")).none { it in setOf("owner", "breach", "nick", "people", "me") })
+        val secs = AllCheck.offline(ph, AllCheck.bankContext("звонили из банка"))
+        assertEquals(1, secs.size); assertEquals(2, secs[0].level)
+        assertTrue(secs[0].lines.contains("Владельца номера Джарвис не ищет."))
+        assertTrue(secs[0].lines.none { Regex("(?i)фио|имя владельца|зарегистрирован на").containsMatchIn(it) })
+        assertTrue(AllCheck.needsNet(ph).not())
+    }
 }

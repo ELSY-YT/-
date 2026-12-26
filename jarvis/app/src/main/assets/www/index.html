@@ -157,9 +157,23 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
     <!-- ===== 6.7: recon ===== -->
     <section class="tab" id="t-recon">
       <div class="row" id="rcTabs" style="margin-top:4px">
-        <span class="chip on" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span><span class="chip" data-p="mail">Письмо</span><span class="chip" data-p="link">Ссылка</span>
+        <span class="chip on" data-p="all">Разобрать всё</span><span class="chip" data-p="full">Полный прогон</span><span class="chip" data-p="phone">Номер</span><span class="chip" data-p="dork">Дорки</span><span class="chip" data-p="photo">Фото</span><span class="chip" data-p="mail">Письмо</span><span class="chip" data-p="link">Ссылка</span>
       </div>
-      <div class="rpane" id="rp-full">
+      <!-- 7.3: one input, every tool that fits -->
+      <div class="rpane" id="rp-all">
+        <div class="card">
+          <h3>Единый разбор</h3>
+          <div class="dim">Вставьте текст сообщения, ссылку, домен, IP, номер или заголовки письма. Джарвис найдёт всё (до 10) и прогонит каждое подходящими инструментами: проверка ссылки, номер, заголовки письма, дорки, а открытые источники — после вашего «да». Почта разбирается только как домен. Владельцев номеров и людей Джарвис не ищет.</div>
+          <textarea class="in" id="alT" rows="5" placeholder="Текст, ссылка, номер или заголовки письма" autocomplete="off" autocapitalize="off" style="margin-top:10px"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn p" id="alGo">Разобрать всё</button><button class="btn" id="alClip">Из буфера</button><button class="btn" id="alPhoto">Фото</button><button class="btn" id="alYes">🎙 Ответить голосом</button></div>
+          <div id="alProg" class="dim" style="margin-top:8px"></div>
+          <progress id="alBar" max="1" value="0" style="display:none;margin-top:6px"></progress>
+          <div id="alLive" class="dim mono" style="font-size:11.5px;margin-top:6px"></div>
+        </div>
+        <div id="alRep"></div>
+      </div>
+
+      <div class="rpane" id="rp-full" style="display:none">
       <div class="card">
         <h3>Recon · полный прогон</h3>
         <div class="dim">Домен, IP или адрес сайта. Только открытые источники и пассивные запросы: RDAP/WHOIS, DNS и почтовая защита, crt.sh, заголовки главной, Wayback, urlscan, ip-api, RIPEstat (BGP), Shodan InternetDB. Перед запуском Джарвис спросит «Продолжить?» — ответьте голосом «да».</div>
@@ -337,7 +351,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.t === 'cmd') renderCmds();
   if (b.dataset.t === 'set') renderSettings();
   if (b.dataset.t === 'recon' && !$('#pfOut').innerHTML) { try { const r = J.photoLast(); if (r) renderPhoto(JSON.parse(r)); } catch (e) {} }
-  if (b.dataset.t === 'recon' && !$('#rcRep').innerHTML) { try { const r = J.reconLast(); if (r) renderReport(JSON.parse(r)); } catch (e) {} }
+  if (b.dataset.t === 'recon' && !$('#rcRep').innerHTML && !$('#alRep').innerHTML) { try { const r = J.reconLast(); if (r) { const o = JSON.parse(r); if (o.kind === 'all') renderAll(o); else renderReport(o); } } catch (e) {} }
 });
 
 // ---------- chat ----------
@@ -400,6 +414,7 @@ window.onJ = function (s) {
     case 'gestures': camBadge(e.on); break;
     case 'recon': onRecon(e); break;
     case 'osint': onOsint(e); break;
+    case 'allck': onAll(e); break;
   }
 };
 
@@ -604,6 +619,45 @@ function onOsint(e) {
       $('#pfMsg').innerHTML = e.ok ? '<span class="okc">Копия без метаданных сохранена' + (e.where ? ' в ' + esc(e.where) : '') + '. Оригинал не тронут.</span>' : 'Не получилось сделать чистую копию.';
       const sh = $('#pfShare'); if (sh) sh.style.display = e.ok ? '' : 'none'; break;
   }
+}
+// ----- 7.3: единый разбор -----
+$('#alGo').onclick = () => { const t = $('#alT').value; if (!t.trim()) { $('#alProg').textContent = 'Вставьте текст или нажмите «Из буфера».'; return; } $('#alProg').textContent = 'Разбираю…'; J.analyzeAll(t); };
+$('#alClip').onclick = () => { $('#alProg').textContent = 'Разбираю буфер обмена…'; J.analyzeAll(''); };
+$('#alPhoto').onclick = () => J.pickPhoto('analyze');
+$('#alYes').onclick = () => J.listen();
+function onAll(e) {
+  rcPane('all');
+  const bar = $('#alBar');
+  switch (e.ev) {
+    case 'ask': renderAll(e.report); $('#alProg').textContent = 'Офлайн-проверки готовы. Джарвис спрашивает: «' + e.q + '» Скажите «да».'; break;
+    case 'start': bar.style.display = ''; bar.max = e.total || 1; bar.value = 0; $('#alLive').innerHTML = ''; $('#alProg').textContent = 'Открытые источники: 0 из ' + (e.total || 0); break;
+    case 'progress': bar.max = e.total; bar.value = e.done; $('#alProg').textContent = 'Открытые источники: ' + e.done + ' из ' + e.total;
+      $('#alLive').insertAdjacentHTML('beforeend', '<div>' + (e.status === 'нет ответа' ? '✗ ' : '✓ ') + esc(e.title) + ' — ' + esc(e.status) + '</div>'); break;
+    case 'done': bar.style.display = 'none'; $('#alLive').innerHTML = ''; $('#alProg').textContent = ''; renderAll(e.report); break;
+    case 'fail': bar.style.display = 'none'; $('#alProg').textContent = e.text; break;
+  }
+}
+const AL_OPEN = { phone: ['#phN', '#phGo'], link: ['#lkU', '#lkGo'], dork: ['#dkD', '#dkGo'], full: ['#rcT', null] };
+function renderAll(r) {
+  if (!r || !r.sections) return;
+  const col = { 'опасно': '#e5484d', 'подозрительно': '#f5a524', 'безопасно': '#30a46c' }[r.verdict] || '';
+  let h = '<div class="card"><h3>' + esc(r.title) + ': <span style="color:' + col + '">' + esc(r.verdict) + '</span></h3><div class="dim">' + esc(r.when) + (r.offline ? ' · прошлый отчёт' : '') + '</div>' +
+    '<div style="margin-top:8px">' + esc(r.summary) + '</div>';
+  if ((r.reasons || []).length) h += '<div class="rsec"><b>Причины</b><ul>' + r.reasons.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+  h += '<div class="row" style="margin-top:10px"><button class="btn p s" id="alShare">📤 Поделиться отчётом</button><button class="btn s" id="alSave">💾 Сохранить</button></div>';
+  r.sections.forEach((s, i) => {
+    h += '<div class="rsec"><span class="st2' + (s.status === 'нет ответа' || s.level === 2 ? ' bad' : '') + '">' + esc(s.level === 2 ? 'опасно' : s.level === 1 ? 'подозрительно' : s.status) + '</span><b>' + esc(s.title) + '</b><ul>' +
+      (s.lines || []).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' + (s.open ? '<button class="btn s alO" data-i="' + i + '">Подробнее</button>' : '') + '</div>';
+  });
+  $('#alRep').innerHTML = h + '</div>';
+  $('#alShare').onclick = () => J.shareReport();
+  $('#alSave').onclick = () => J.saveReport();
+  document.querySelectorAll('.alO').forEach(b => b.onclick = () => {
+    const o = r.sections[+b.dataset.i].open; if (!o) return;
+    if (o.p === 'mail') { rcPane('mail'); $('#mlT').value = $('#alT').value; $('#mlGo').click(); return; }
+    const t = AL_OPEN[o.p]; if (!t) return;
+    rcPane(o.p); $(t[0]).value = o.v; if (t[1]) $(t[1]).click();
+  });
 }
 // ----- номер -----
 $('#phBank').onclick = () => $('#phBank').classList.toggle('on');

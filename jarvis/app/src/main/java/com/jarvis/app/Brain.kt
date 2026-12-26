@@ -280,6 +280,7 @@ class Brain(private val store: CommandStore) {
             "Разговор" to listOf("повтори", "замолчи", "стоп", "что ты умеешь", "поставь таймер (спрошу, на сколько)"),
             "Помощь людям (без сети: номер и фото)" to listOf("проверь номер +44 20 7946 0958", "чей это код +44", "это мошенники?", "звонят из банка с +371 20000000 это мошенники",
                 "дорки для example.com", "разбери фото", "убери геометку с фото"),
+            "Единый разбор (текст, ссылка, номер, письмо из буфера)" to listOf("разбери это", "разбери всё", "проверь ссылку", "разбери заголовки письма"),
             "Разведка (нужен интернет)" to listOf("полный разбор example.com", "разбор айпи 8.8.8.8", "проверь меня", "какой у меня айпи", "работает ли впн", "whois example.com", "поддомены example.com"),
         )
 
@@ -1524,6 +1525,8 @@ ${actionList()}${commandList()}"""
         Sos.parse(t0)?.let { return Step("sos", it) }
         Drive.parse(t0)?.let { return Step("drive", it) }
         // 6.8: «проверь номер …», «чей это код +44», «это мошенники?», «дорки для example.com», «разбери фото», «убери геометку с фото»
+        // 7.3: «разбери это» / «разбери всё»: one input, every tool that fits
+        AllCheck.parse(clause)?.let { return it }
         MailHdr.parse(clause)?.let { return it }
         LinkCheck.parse(clause)?.let { return it }
         OsintRules.parse(clause)?.let { return it }

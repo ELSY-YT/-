@@ -624,6 +624,8 @@ object Jarvis {
                 Trace.add("osint", "ссылка ${r.host} признаков ${r.flags.size}")
                 return if (r.ok) "ссылка ${r.host}" else "нет ссылки"
             }
+            "all" -> return allCheck(rest)
+            "allgo" -> return allGo()
             "dorks" -> {
                 if (rest.isEmpty()) { actions.onAsk?.invoke("дорки для", Dorks.ASK) ?: say(Dorks.ASK); return "спросил домен" }
                 val first = !prefs.dorkWarned
@@ -644,6 +646,99 @@ object Jarvis {
             }
         }
         return "неизвестно"
+    }
+
+    // ---------- 7.3: «разбери это» — one input, every tool that fits ----------
+
+    @Volatile private var allText: String? = null
+
+    private fun clip(): String = runCatching {
+        (app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString()
+    }.getOrNull().orEmpty()
+
+    /** From the Recon field («Разобрать всё»); an empty text means the clipboard. */
+    fun analyzeAll(text: String) { allInput = text.take(60_000); runSteps(listOf(Step("osint", if (text.isBlank()) "all|" else "all|@поле"))) }
+    @Volatile private var allInput = ""
+
+    private fun today() = java.time.LocalDate.now().toString()
+
+    /** Offline tools run at once; the open-source part waits for the spoken «да», like 6.7. */
+    private fun allCheck(rest: String): String {
+        val text = if (rest == "@поле") allInput.also { allInput = "" } else rest.ifBlank { clip() }
+        emit("tab", "t" to "recon")
+        if (text.isBlank()) { emit("allck", "ev" to "fail", "text" to AllCheck.NEED); say(AllCheck.NEED); return "нечего разбирать" }
+        val ents = AllCheck.extract(text)
+        if (ents.isEmpty()) { emit("allck", "ev" to "fail", "text" to AllCheck.NOTHING); say(AllCheck.NOTHING); return "сущностей нет" }
+        val bank = AllCheck.bankContext(text)
+        val off = ents.flatMap { AllCheck.offline(it, bank) }
+        val net = netTargets(ents)
+        Trace.add("osint", "единый разбор: " + ents.joinToString(" ") { it.kind } + ", сеть ${net.size}")
+        if (net.isNotEmpty() && online()) {
+            allText = text
+            val secs = off + net.map { AllCheck.pendingSection(it.first, it.second, AllCheck.NET_WAIT) }
+            val rep = AllCheck.report(ents, secs, AllCheck.speech(ents, secs, prefs.sir), reconNow())
+            lastReport = rep
+            emit("allck", "ev" to "ask", "report" to rep, "q" to FullRecon.ASK)
+            actions.onSuggest?.invoke(Step("osint", "allgo|"), FullRecon.ASK) ?: say(FullRecon.ASK)
+            return "единый разбор: офлайн готов, спросил про сеть"
+        }
+        val secs = off + net.map { AllCheck.pendingSection(it.first, it.second, AllCheck.NET_OFF) }
+        allFinish(ents, secs)
+        return "единый разбор: ${ents.size} объектов"
+    }
+
+    /** (label, mxOnly) for each target that needs the 6.7 sources: one run per host. */
+    private fun netTargets(ents: List<AllCheck.Ent>): List<Pair<String, Boolean>> {
+        val out = LinkedHashMap<String, Boolean>()
+        for (e in ents) {
+            if (!AllCheck.needsNet(e)) continue
+            val t = FullRecon.target(e.value) ?: continue
+            val key = if (t.kind == "ip") t.host else t.host.removePrefix("www.")
+            val mx = e.kind == "maildomain"
+            out[key] = (out[key] ?: true) && mx
+        }
+        return out.map { it.key to it.value }
+    }
+
+    private fun allGo(): String {
+        val text = allText ?: run { say("Нечего продолжать, сэр. Скажите «разбери это»."); return "нет ожидания" }
+        allText = null
+        val ents = AllCheck.extract(text)
+        val off = ents.flatMap { AllCheck.offline(it, AllCheck.bankContext(text)) }
+        val net = netTargets(ents)
+        if (!online()) { allFinish(ents, off + net.map { AllCheck.pendingSection(it.first, it.second, AllCheck.NET_OFF) }); return "нет сети" }
+        step("🛰 единый разбор: открытые источники, целей ${net.size}")
+        val t0 = net.map { (label, mx) ->
+            val t = FullRecon.target(label)!!
+            val ips = if (t.kind == "ip") emptyList() else runCatching { FullRecon.Ctx().doh(t.host, "A") }.getOrDefault(emptyList())
+            Triple(label, mx, FullRecon.sources(t, ips).let { s -> if (mx) s.filter { it.id == "dns" } else s })
+        }
+        val total = t0.sumOf { it.third.size }
+        var base = 0
+        emit("allck", "ev" to "start", "total" to total)
+        val netSecs = ArrayList<AllCheck.Sec>()
+        for ((label, mx, srcs) in t0) {
+            if (actions.stopped) break
+            val rs = FullRecon.runAll(srcs, { actions.stopped }) { done, _, r ->
+                emit("allck", "ev" to "progress", "done" to base + done, "total" to total, "title" to "$label · ${r.title}", "status" to r.status)
+            }
+            base += srcs.size
+            netSecs.add(AllCheck.netSection(label, rs, mx, today(), if (mx) "" else "full"))
+            Trace.add("recon", "$label: " + rs.joinToString(" ") { it.id + "=" + it.status })
+        }
+        if (actions.stopped) { emit("allck", "ev" to "fail", "text" to "Остановлено."); return "остановлено" }
+        allFinish(ents, off + netSecs)
+        return "единый разбор: ${ents.size} объектов, сеть ${net.size}"
+    }
+
+    private fun allFinish(ents: List<AllCheck.Ent>, secs: List<AllCheck.Sec>) {
+        val said = AllCheck.speech(ents, secs, prefs.sir)
+        val rep = AllCheck.report(ents, secs, said, reconNow())
+        lastReport = rep
+        runCatching { File(reconDir(), "all.json").writeText(rep.toString()) }
+        emit("allck", "ev" to "done", "report" to rep)
+        say(said)
     }
 
     /** 6.8: a photo came from the picker. Reads EXIF offline; «убери геометку» also saves a clean copy. */
